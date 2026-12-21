@@ -130,9 +130,12 @@ int kickstart(int argc, char **argv) {
 	WideCharToMultiByte(CP_UTF8, 0, temp_wstring, -1, temp_string, 4096, NULL, NULL);
 	bindir = _substring(temp_string, 0, string_last_index_of(temp_string, "\\"));
 	// Running from Visual Studio
-	if (argc > 1 && strlen(argv[1]) > 4 && argv[1][strlen(argv[1]) - 4] == '\\' && argv[1][strlen(argv[1]) - 3] == 'o' && argv[1][strlen(argv[1]) - 2] == 'u' &&
-	    argv[1][strlen(argv[1]) - 1] == 't') {
-		bindir = argv[1];
+	for (int i = 1; i < argc; ++i) {
+		size_t len = strlen(argv[i]);
+		if (len > 4 && argv[i][len - 4] == '\\' && argv[i][len - 3] == 'o' && argv[i][len - 2] == 'u' && argv[i][len - 1] == 't') {
+			bindir = argv[i];
+			break;
+		}
 	}
 #else
 	bindir = _substring(bindir, 0, string_last_index_of(bindir, "/"));
