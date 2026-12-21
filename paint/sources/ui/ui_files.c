@@ -233,12 +233,17 @@ char *ui_files_file_browser(char **path, bool drag_files, char *search, bool ref
 		*path = string_copy(ui_files_default_path);
 	}
 
+	bool is_shelf = !is_cloud && preset_is_shelf_path(*path);
+
 	if (!string_equals(*path, ui_files_last_path)) {
 		ui_files_clear_icon_map();
 	}
 
 	if (!string_equals(*path, ui_files_last_path) || !string_equals(search, ui_files_last_search) || refresh) {
 		ui_files_files = any_array_create_from_raw((void *[]){}, 0);
+		if (refresh || !string_equals(*path, ui_files_last_path)) {
+			preset_shelf_clear_cache(); // Reread only when the folder changes, not on every keystroke
+		}
 
 		char *dir_path = *path;
 #ifdef IRON_IOS
@@ -263,7 +268,7 @@ char *ui_files_file_browser(char **path, bool drag_files, char *search, bool ref
 			if (is_cloud && string_index_of(f, "_icon.") >= 0) {
 				continue; // Skip thumbnails
 			}
-			if (string_index_of(to_lower_case(f), to_lower_case(search)) < 0) {
+			if (string_index_of(to_lower_case(f), to_lower_case(search)) < 0 && !(is_shelf && preset_matches_search(path_join(dir_path, f), search))) {
 				continue; // Search filter
 			}
 			any_array_push(ui_files_files, f);
@@ -541,6 +546,8 @@ char *ui_files_file_browser(char **path, bool drag_files, char *search, bool ref
 			// Label
 			g_ui->_x = _x;
 			g_ui->_y += slotw * 0.75;
+			bool           shelf_item = is_shelf && !is_folder && path_is_project(f);
+			preset_meta_t *shelf_meta = shelf_item ? preset_shelf_meta(path_join(*path, f)) : NULL;
 			char *label0 = (is_folder || ui_files_show_extensions || string_index_of(f, ".") <= 0) ? f : substring(f, 0, string_last_index_of(f, "."));
 			char *label1 = "";
 			while (string_length(label0) > 0 && draw_string_width(g_font, g_ui->font_size, label0) > g_ui->_w - 6) { // 2 line split
@@ -550,16 +557,21 @@ char *ui_files_file_browser(char **path, bool drag_files, char *search, bool ref
 			if (!string_equals(label1, "")) {
 				g_ui->current_ratio--;
 			}
+			else if (shelf_item) { // Name fits on one line: the second line shows the target
+				label1 = preset_target_label(shelf_meta);
+				g_ui->current_ratio--;
+			}
+			char *tooltip = shelf_item ? string_tmp("%s\n%s | %s", f, preset_target_label(shelf_meta), shelf_meta->tags) : string_tmp("%s%s", label0, label1);
 			ui_text(label0, UI_ALIGN_CENTER, 0x00000000);
 			if (g_ui->is_hovered) {
-				ui_tooltip(string_tmp("%s%s", label0, label1));
+				ui_tooltip(tooltip);
 			}
 			if (!string_equals(label1, "")) { // Second line
 				g_ui->_x = _x;
 				g_ui->_y += draw_font_height(g_font, g_ui->font_size);
 				ui_text(label1, UI_ALIGN_CENTER, 0x00000000);
 				if (g_ui->is_hovered) {
-					ui_tooltip(string_tmp("%s%s", label0, label1));
+					ui_tooltip(tooltip);
 				}
 				g_ui->_y -= draw_font_height(g_font, g_ui->font_size);
 			}

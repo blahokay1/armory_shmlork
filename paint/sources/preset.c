@@ -246,6 +246,50 @@ void preset_shelf_ensure(void) {
 	}
 }
 
+static any_map_t *_preset_shelf_metas = NULL;
+
+preset_meta_t *preset_shelf_meta(char *path) {
+	if (_preset_shelf_metas == NULL) {
+		_preset_shelf_metas = any_map_create();
+	}
+	preset_meta_t *meta = any_map_get(_preset_shelf_metas, path);
+	if (meta == NULL) {
+		meta = path_is_project(path) ? preset_meta_read_file(path) : NULL;
+		if (meta == NULL) {
+			meta = preset_meta_create(); // A file without metadata is an ordinary material
+		}
+		any_map_set(_preset_shelf_metas, string_copy(path), meta);
+	}
+	return meta;
+}
+
+void preset_shelf_clear_cache(void) {
+	if (_preset_shelf_metas == NULL) {
+		return;
+	}
+	// The map owns neither its keys nor its values
+	for (i32 i = 0; i < (i32)_preset_shelf_metas->keys->capacity; ++i) {
+		char *key = _preset_shelf_metas->keys->buffer[i];
+		if (key != NULL) {
+			free(key);
+			preset_meta_free(_preset_shelf_metas->values->buffer[i]);
+		}
+	}
+	map_free(_preset_shelf_metas);
+	_preset_shelf_metas = NULL;
+}
+
+char *preset_target_label(preset_meta_t *meta) {
+	return meta->target == PRESET_TARGET_LAYER ? tr("Layer") : meta->target == PRESET_TARGET_MASK ? tr("Mask") : tr("Both");
+}
+
+bool preset_matches_search(char *path, char *search) {
+	preset_meta_t *meta   = preset_shelf_meta(path);
+	char          *target = meta->target == PRESET_TARGET_BOTH ? "layer mask both" : preset_target_names[meta->target]; // Both is in every target search
+	char          *text   = string_tmp("%s %s", target, meta->tags);
+	return string_index_of(to_lower_case(text), to_lower_case(search)) >= 0;
+}
+
 static char      *_preset_save_name;
 static char      *_preset_save_tags;
 static i32        _preset_save_target;
