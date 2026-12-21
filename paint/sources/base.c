@@ -95,6 +95,10 @@ void base_material_dropped_export(char *path) {
 	tab_browser_refresh = true;
 }
 
+// Mask targeted by the material drop in flight. Captured when the drop is
+// accepted, since the layer stack no longer knows it once the drag has ended.
+static slot_layer_t *_base_drop_mask = NULL;
+
 bool base_is_dragging_material() {
 	// Exported materials carry an RGBA64 icon in the browser, cloud materials are .arm files under cloud
 	return base_drag_material != NULL ||
@@ -111,6 +115,8 @@ mesh_object_t *base_drop_object() {
 }
 
 void base_material_dropped() {
+	slot_layer_t *drop_mask = _base_drop_mask;
+	_base_drop_mask         = NULL;
 	// Material drag and dropped onto viewport or layers tab
 	if (context_in_3d_view()) {
 		mesh_object_t *o = base_drop_object();
@@ -125,8 +131,8 @@ void base_material_dropped() {
 			layers_create_fill_layer(uv_type, decal_mat, -1, object_mask);
 		}
 	}
-	if (context_in_layers() && tab_layers_get_drop_mask() != NULL) {
-		layers_fill_mask(tab_layers_get_drop_mask());
+	if (drop_mask != NULL) {
+		layers_fill_mask(drop_mask); // No-op when the mask has left the stack
 	}
 	else if (context_in_layers() && tab_layers_can_drop_new_layer(g_context->drag_dest)) {
 		uv_type_t uv_type   = keyboard_down("control") ? UV_TYPE_PROJECT : UV_TYPE_UVMAP;
@@ -159,6 +165,9 @@ void base_update_import_asset_done() {
 	if (g_project->_->materials->length > _base_material_count) {
 		base_drag_material = g_context->material;
 		base_material_dropped();
+	}
+	else {
+		_base_drop_mask = NULL;
 	}
 }
 
@@ -384,11 +393,14 @@ void base_update(void *_) {
 			base_drag_swatch = NULL;
 		}
 		else if (base_drag_file != NULL) {
-			bool on_mask = context_in_layers() && tab_layers_get_drop_mask() != NULL;
-			bool fills   = context_in_layers() || (context_in_3d_view() && g_config->tools != TOOLS_OBJECT);
+			slot_layer_t *drop_mask = context_in_layers() ? tab_layers_get_drop_mask() : NULL;
+			bool          on_mask   = drop_mask != NULL;
+			bool          fills     = context_in_layers() || (context_in_3d_view() && g_config->tools != TOOLS_OBJECT);
+			_base_drop_mask         = NULL;
 			if (!context_in_browser() && (!fills || preset_can_drop(base_drag_file, on_mask))) {
-				base_drop_x = mouse_x;
-				base_drop_y = mouse_y;
+				_base_drop_mask = drop_mask; // The import may finish after the drag has ended
+				base_drop_x     = mouse_x;
+				base_drop_y     = mouse_y;
 
 				_base_material_count = g_project->_->materials->length;
 				import_asset_run(base_drag_file, base_drop_x, base_drop_y, true, true, &base_update_import_asset_done);
@@ -398,6 +410,7 @@ void base_update(void *_) {
 			base_drag_file_icon = NULL;
 		}
 		else if (base_drag_material != NULL) {
+			_base_drop_mask = context_in_layers() ? tab_layers_get_drop_mask() : NULL;
 			base_material_dropped();
 		}
 		else if (base_drag_layer != NULL) {
