@@ -598,6 +598,47 @@ void layers_update_all_fill_layers() {
 	}
 }
 
+static bool layers_mesh_changed_pending = false;
+
+static void layers_mesh_changed_on_next_frame(void *_) {
+	if (g_ui->input_down || bake_texture_node_baking) { // Still dragging, or fills are blocked
+		sys_notify_on_next_frame(&layers_mesh_changed_on_next_frame, NULL);
+		return;
+	}
+	layers_mesh_changed_pending = false;
+	slot_material_t *_material  = g_context->material;
+	bool             any_baked  = false;
+	for (i32 i = 0; i < g_project->_->materials->length; ++i) {
+		slot_material_t *m    = g_project->_->materials->buffer[i];
+		bool             used = false;
+		for (i32 j = 0; j < g_project->_->layers->length; ++j) {
+			used = used || g_project->_->layers->buffer[j]->fill_material == m;
+		}
+		if (!used || !make_material_has_mesh_bake(m)) {
+			continue;
+		}
+		any_baked           = true;
+		g_context->material = m;
+		make_material_bake_node_previews_linked();
+		layers_update_fill_layers();
+	}
+	g_context->material = _material;
+	if (any_baked) {
+		make_material_parse_paint_material(true);
+	}
+}
+
+// Call after the triangles of a paint object changed. Rebakes the materials that sample a texture baked from the
+// mesh and refills their layers and masks, once however many edits ran before the next frame.
+void layers_mesh_changed(void) {
+	mesh_bake_revision++;
+	if (layers_mesh_changed_pending || tab_timeline_playing) {
+		return;
+	}
+	layers_mesh_changed_pending = true;
+	sys_notify_on_next_frame(&layers_mesh_changed_on_next_frame, NULL);
+}
+
 static i32 layers_filled_frame = -1;
 
 // Refill the layers and masks of materials with a shader node reading the timeline frame when the frame changes,

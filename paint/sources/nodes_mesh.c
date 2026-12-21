@@ -1090,6 +1090,7 @@ static bool nodes_mesh_batch_merged = false;
 
 static void nodes_mesh_after_data_changed(mesh_object_t *o, bool unwrap) {
 	nodes_mesh_refresh_pending = true; // Meshes using this one
+	layers_mesh_changed();
 
 	physics_body_t *body = o->base->_->body;
 	if (body != NULL && body->shape == PHYSICS_SHAPE_MESH) {

@@ -429,6 +429,7 @@ void history_swap_edit_mesh(history_step_t *step) {
 	mesh_data_t   *t = o->data;
 	mesh_object_set_data(o, step->mesh_data);
 	step->mesh_data = t;
+	layers_mesh_changed();
 	ops_mesh_sync_scale_world(o->data);
 	ops_mesh_merge(NULL);
 	sculpt_sync_objects();

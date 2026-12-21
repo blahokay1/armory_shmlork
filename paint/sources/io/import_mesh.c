@@ -198,6 +198,7 @@ void import_mesh_finish_import(void *_) {
 	}
 
 	make_material_parse_paint_material(true);
+	layers_mesh_changed();
 	make_material_parse_mesh_material();
 	ui_view2d_hwnd->redraws    = 2;
 	render_path_raytrace_ready = false;

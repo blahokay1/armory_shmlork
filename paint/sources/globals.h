@@ -304,6 +304,7 @@ i32                   render_path_raytrace_bake_rays_pix       = 0;
 i32                   render_path_raytrace_bake_rays_sec       = 0;
 i32                   render_path_raytrace_bake_current_sample = 0;
 bool                  bake_texture_node_baking                 = false;
+i32                   mesh_bake_revision                       = 0; // Bumped on mesh edits, cached mesh bakes compare it
 gpu_texture_t        *bake_texture_node_texpaint               = NULL;
 shader_context_t     *make_material_paint_scon                 = NULL; // Texture space paint pass
 shader_context_t     *make_material_depth_scon                 = NULL;

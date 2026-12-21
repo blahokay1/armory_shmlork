@@ -1788,6 +1788,7 @@ void sculpt_bake_to_mesh() {
 	g->scale_pos = max_abs;
 	mesh_data_build_vertices(g->_->vertex_buffer, g->vertex_arrays);
 	render_path_raytrace_ready = false;
+	layers_mesh_changed();
 
 	array_delete(pos);
 	array_delete(sculpt_layers);

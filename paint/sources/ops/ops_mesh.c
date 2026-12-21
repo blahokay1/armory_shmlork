@@ -1488,6 +1488,7 @@ void ops_mesh_uv_unwrap(mesh_object_t_array_t *objects) {
 	ops_mesh_merge(NULL);
 	ops_uv_uvmap_cached = false;
 	layers_update_all_fill_layers();
+	layers_mesh_changed();
 }
 
 static i32 *_cc_he_vlo;
@@ -2940,6 +2941,7 @@ static void _ops_mesh_modifier_end(mesh_object_t_array_t *objects, bool unwrap) 
 		ops_uv_seammap_cached     = false;
 		ops_uv_dilatemap_cached   = false;
 	}
+	layers_mesh_changed();
 }
 
 void ops_mesh_decimate(mesh_object_t_array_t *objects, f32 ratio) {

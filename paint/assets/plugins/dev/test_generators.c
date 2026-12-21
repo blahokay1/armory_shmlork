@@ -14,6 +14,10 @@ int grid_h = 48;
 slot_layer_t *white;
 slot_layer_t *mask;
 
+slot_material_t *cavity;
+slot_material_t *other;
+f32_array_t     *before;
+
 void check(int ok, char *name) {
 	checks += 1;
 	if (ok) {
@@ -103,7 +107,7 @@ void build_convex() {
 }
 
 void build_cavity() {
-	script_material_create("cavity");
+	cavity = script_material_create("cavity");
 	ui_node_t *sub = script_material_create_node("MATH");
 	script_material_set_button(sub, 0, 1); // Subtract
 	script_material_connect(new_curvature(0), 0, sub, 0);
@@ -133,6 +137,31 @@ void test_cavity() {
 	check(at(r, 0.50) < 5, "cavity: flat is black");
 }
 
+// Continues from test_cavity, the hook runs on a later frame
+void test_mesh_edit() {
+	before = grab();
+	other  = script_material_create("other");
+	object_t    *o    = script_get_object("Grooves");
+	any_array_t *objs = ops_mesh_get_hierarchy(o->ext);
+	ops_mesh_subdivide(objs);
+	ops_mesh_subdivide(objs);
+	for (int i = 0; i < 4; ++i) {
+		ops_mesh_smooth(objs);
+	}
+}
+
+void test_mesh_edit_result() {
+	f32_array_t *after = grab();
+	report("edited", after);
+	check(max_diff(before, after) > 50, "mesh edit: mask follows the mesh");
+	context_t *c = script_get_context();
+	check(c->material == other, "mesh edit: selection kept");
+	script_material_set(cavity);
+	script_material_update();
+	script_layer_update(mask);
+	check(max_diff(after, grab()) <= 2, "mesh edit: same as a forced rebake");
+}
+
 void finish() {
 	printf("%d checks, %d failures", checks, failures);
 	printf("[done]");
@@ -146,7 +175,13 @@ void step_grooves() {
 	else if (phase == 2) {
 		test_cavity();
 	}
-	else {
+	else if (phase == 3) {
+		test_mesh_edit(); // Changes the mesh, keep last
+	}
+	else if (phase == 7) {
+		test_mesh_edit_result();
+	}
+	else if (phase > 7) {
 		finish();
 		return;
 	}

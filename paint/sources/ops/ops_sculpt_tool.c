@@ -530,6 +530,7 @@ static void _sculpt_finish_edit(mesh_object_t *o, mesh_data_t *prev_data, char *
 	}
 
 	history_edit_mesh(o, prev_data, undo_name);
+	layers_mesh_changed();
 	ops_sculpt_tool_invalidate_cache();
 	render_path_raytrace_ready = false;
 	context_select_paint_object(o);

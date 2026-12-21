@@ -40,7 +40,7 @@ static void make_curvature_norm(f32 *v) {
 }
 
 static u64 make_curvature_objects_key() {
-	u64                    key  = 1469598103934665603ull;
+	u64                    key  = (1469598103934665603ull ^ (u64)mesh_bake_revision) * 1099511628211ull;
 	mesh_object_t_array_t *objs = g_project->_->paint_objects;
 	for (i32 i = 0; i < objs->length; ++i) {
 		mesh_object_t *o = objs->buffer[i];
