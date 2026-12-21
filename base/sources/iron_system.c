@@ -1,4 +1,3 @@
-
 #include "iron_system.h"
 #include "iron_array.h"
 #include "iron_draw.h"
@@ -901,6 +900,14 @@ void sys_start(iron_window_options_t *ops) {
 	buffer_t *draw_blobs[8] = {iron_load_blob(path_image_vert), iron_load_blob(path_image_frag), iron_load_blob(path_rect_vert),
 	                           iron_load_blob(path_rect_frag),  iron_load_blob(path_tris_vert),  iron_load_blob(path_tris_frag),
 	                           iron_load_blob(path_text_vert),  iron_load_blob(path_text_frag)};
+	char *draw_paths[8]     = {path_image_vert, path_image_frag, path_rect_vert, path_rect_frag,
+	                           path_tris_vert,  path_tris_frag,  path_text_vert,  path_text_frag};
+	for (int i = 0; i < 8; ++i) {
+		if (draw_blobs[i] == NULL) {
+			iron_error("Missing shader blob: %s", draw_paths[i]);
+			return;
+		}
+	}
 	draw_init(draw_blobs[0], draw_blobs[1], draw_blobs[2], draw_blobs[3], draw_blobs[4], draw_blobs[5], draw_blobs[6], draw_blobs[7]);
 	for (int i = 0; i < 8; ++i) {
 		iron_delete_blob(draw_blobs[i]);
