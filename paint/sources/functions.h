@@ -425,6 +425,12 @@ void                   export_arm_run_mesh(char *path, mesh_object_t_array_t *pa
 buffer_t              *export_arm_encode_project(char *path);
 void                   export_arm_run_project(char *path);
 void                   export_arm_run_material(char *path);
+preset_meta_t         *preset_meta_create(void);
+void                   preset_meta_free(preset_meta_t *meta);
+char                  *preset_meta_encode(preset_meta_t *meta);
+preset_meta_t         *preset_meta_decode(char *json);
+preset_meta_t         *preset_meta_read(buffer_t *b);
+preset_meta_t         *preset_meta_read_file(char *path);
 void                   export_arm_run_brush(char *path);
 void                   export_arm_pack_assets(project_t *raw, asset_t_array_t *assets);
 void                   export_arm_pack_sounds(project_t *raw, slot_sound_t_array_t *sounds);

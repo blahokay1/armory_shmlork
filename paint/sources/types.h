@@ -255,6 +255,29 @@ typedef struct slot_material {
 	bool                   paint_subs;
 } slot_material_t;
 
+typedef enum {
+	PRESET_TARGET_LAYER = 0,
+	PRESET_TARGET_MASK  = 1,
+	PRESET_TARGET_BOTH  = 2,
+} preset_target_t;
+
+typedef struct preset_layer_ref {
+	i32   index; // Bottom-up layer index when saved
+	char *channel;
+	char *name;
+} preset_layer_ref_t;
+
+typedef struct preset_meta {
+	i32          version;
+	char        *kind;
+	i32          target; // preset_target_t
+	char        *tags;   // Comma separated
+	bool         uses_bake_nodes;
+	bool         contains_paint;
+	bool         has_pixels;
+	any_array_t *layer_refs; // preset_layer_ref_t
+} preset_meta_t;
+
 typedef struct tab_draw {
 	void (*f)(i32 *);
 	i32   id;   // tab_id_t

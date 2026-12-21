@@ -673,6 +673,26 @@ static char *read_string_alloc() {
 	return allocated;
 }
 
+// Top-level string by key, without decoding the rest. NULL when absent or not a string
+char *armpack_get_string(buffer_t *b, char *key) {
+	encoded = b->buffer;
+	ei      = 0;
+	if (b->length < 5 || read_u8() != 0xdf) {
+		return NULL;
+	}
+	uint32_t count   = read_u32();
+	size_t   key_len = strlen(key);
+	for (uint32_t i = 0; i < count && ei < b->length; ++i) {
+		read_u8(); // 0xdb string
+		char *k = read_string();
+		if (str_len == key_len && memcmp(k, key, key_len) == 0) {
+			return read_u8() == 0xdb ? read_string_alloc() : NULL;
+		}
+		traverse(0, false); // Skip value
+	}
+	return NULL;
+}
+
 typedef union ptr_storage {
 	void *p;
 	struct {

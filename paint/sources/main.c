@@ -266,6 +266,7 @@
 #include "pipes.c"
 #include "player.c"
 #include "plugin.c"
+#include "preset.c"
 #include "project.c"
 #include "resource.c"
 #include "slot_brush.c"
