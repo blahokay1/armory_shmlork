@@ -564,7 +564,7 @@ buffer_t *export_arm_encode_project(char *path) {
 	}
 
 	export_arm_progress(0.8);
-	buffer_t *buffer = ops_encode_project(g_project);
+	buffer_t *buffer = ops_encode_project(g_project, NULL);
 	nodes_mesh_export_end();
 	sim_world_export_end();
 
@@ -682,6 +682,10 @@ packed_asset_t_array_t *export_arm_get_packed_assets(char *project_path, string_
 }
 
 void export_arm_run_material(char *path) {
+	export_arm_run_material_with_meta(path, NULL);
+}
+
+void export_arm_run_material_with_meta(char *path, char *preset_meta) {
 	if (!ends_with(path, ".arm")) {
 		path = string("%s.arm", path);
 	}
@@ -752,7 +756,7 @@ void export_arm_run_material(char *path) {
 		export_arm_pack_assets(raw, assets);
 	}
 
-	buffer_t *buffer = ops_encode_project(raw);
+	buffer_t *buffer = ops_encode_project(raw, preset_meta);
 	iron_file_save_bytes(path, buffer, buffer->length + 1);
 	array_free(buffer);
 	free(buffer);
@@ -802,7 +806,7 @@ void export_arm_run_brush(char *path) {
 		export_arm_pack_assets(raw, assets);
 	}
 
-	buffer_t *buffer = ops_encode_project(raw);
+	buffer_t *buffer = ops_encode_project(raw, NULL);
 	iron_file_save_bytes(path, buffer, buffer->length + 1);
 	array_free(buffer);
 	free(buffer);
@@ -887,7 +891,7 @@ void export_arm_run_swatches(char *path) {
 	project_t *raw   = calloc(1, sizeof(project_t));
 	raw->version     = manifest_version_project;
 	raw->swatches    = g_project->swatches;
-	buffer_t *buffer = ops_encode_project(raw);
+	buffer_t *buffer = ops_encode_project(raw, NULL);
 	iron_file_save_bytes(path, buffer, buffer->length + 1);
 	array_free(buffer);
 	free(buffer);

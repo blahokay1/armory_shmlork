@@ -107,7 +107,7 @@ slot_font_t           *slot_font_create(char *name, draw_font_t *font, char *fil
 slot_sound_t          *slot_sound_create(char *name, sound_t *sound, char *file);
 scene_t               *startup_get_scene(void);
 buffer_t              *ops_encode_scene(scene_t *raw);
-buffer_t              *ops_encode_project(project_t *raw);
+buffer_t              *ops_encode_project(project_t *raw, char *preset_meta);
 bool                   keymap_shortcut(char *s, shortcut_type_t type);
 void                   render_compass();
 void                   render_compass_update();
@@ -425,6 +425,7 @@ void                   export_arm_run_mesh(char *path, mesh_object_t_array_t *pa
 buffer_t              *export_arm_encode_project(char *path);
 void                   export_arm_run_project(char *path);
 void                   export_arm_run_material(char *path);
+void                   export_arm_run_material_with_meta(char *path, char *preset_meta);
 preset_meta_t         *preset_meta_create(void);
 void                   preset_meta_free(preset_meta_t *meta);
 char                  *preset_meta_encode(preset_meta_t *meta);
