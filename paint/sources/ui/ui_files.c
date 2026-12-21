@@ -268,7 +268,13 @@ char *ui_files_file_browser(char **path, bool drag_files, char *search, bool ref
 			if (is_cloud && string_index_of(f, "_icon.") >= 0) {
 				continue; // Skip thumbnails
 			}
-			if (string_index_of(to_lower_case(f), to_lower_case(search)) < 0 && !(is_shelf && preset_matches_search(path_join(dir_path, f), search))) {
+			bool matches = string_index_of(to_lower_case(f), to_lower_case(search)) >= 0;
+			if (!matches && is_shelf && path_is_project(f)) {
+				char *file_path = path_join(*path, f); // Same base as the tile
+				matches         = preset_matches_search(file_path, search);
+				free(file_path);
+			}
+			if (!matches) {
 				continue; // Search filter
 			}
 			any_array_push(ui_files_files, f);
@@ -547,7 +553,12 @@ char *ui_files_file_browser(char **path, bool drag_files, char *search, bool ref
 			g_ui->_x = _x;
 			g_ui->_y += slotw * 0.75;
 			bool           shelf_item = is_shelf && !is_folder && path_is_project(f);
-			preset_meta_t *shelf_meta = shelf_item ? preset_shelf_meta(path_join(*path, f)) : NULL;
+			preset_meta_t *shelf_meta = NULL;
+			if (shelf_item) {
+				char *file_path = path_join(*path, f);
+				shelf_meta      = preset_shelf_meta(file_path);
+				free(file_path);
+			}
 			char *label0 = (is_folder || ui_files_show_extensions || string_index_of(f, ".") <= 0) ? f : substring(f, 0, string_last_index_of(f, "."));
 			char *label1 = "";
 			while (string_length(label0) > 0 && draw_string_width(g_font, g_ui->font_size, label0) > g_ui->_w - 6) { // 2 line split

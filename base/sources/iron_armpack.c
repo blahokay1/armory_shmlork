@@ -683,10 +683,25 @@ char *armpack_get_string(buffer_t *b, char *key) {
 	uint32_t count   = read_u32();
 	size_t   key_len = strlen(key);
 	for (uint32_t i = 0; i < count && ei < b->length; ++i) {
-		read_u8(); // 0xdb string
+		if (read_u8() != 0xdb || ei + 4 > b->length) { // Key must be a string
+			return NULL;
+		}
 		char *k = read_string();
+		if (ei > b->length) {
+			return NULL;
+		}
 		if (str_len == key_len && memcmp(k, key, key_len) == 0) {
-			return read_u8() == 0xdb ? read_string_alloc() : NULL;
+			if (ei >= b->length || read_u8() != 0xdb || ei + 4 > b->length) { // Value must be a string
+				return NULL;
+			}
+			uint32_t len = read_u32();
+			if (len > b->length - ei) {
+				return NULL;
+			}
+			char *res = calloc(1, len + 1);
+			memcpy(res, encoded + ei, len);
+			ei += len;
+			return res;
 		}
 		traverse(0, false); // Skip value
 	}

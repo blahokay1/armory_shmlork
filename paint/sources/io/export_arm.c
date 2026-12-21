@@ -685,6 +685,7 @@ void export_arm_run_material(char *path) {
 	export_arm_run_material_with_meta(path, NULL);
 }
 
+// preset_meta is borrowed for the call (it may be NULL) and is not stored
 void export_arm_run_material_with_meta(char *path, char *preset_meta) {
 	if (!ends_with(path, ".arm")) {
 		path = string("%s.arm", path);

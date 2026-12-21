@@ -538,6 +538,7 @@ void history_undo() {
 			slot_layer_delete(g_context->layer);
 			tab_layers_remap_all_layer_pointers(pointers);
 			g_context->layer = g_project->_->layers->buffer[step->layer > 0 ? step->layer - 1 : 0];
+			make_material_parse_paint_material(true); // The remap above changed the indices the shader samples
 		}
 		else if (step->action == HISTORY_ACTION_NEW_GROUP) {
 			g_context->layer = g_project->_->layers->buffer[step->layer];

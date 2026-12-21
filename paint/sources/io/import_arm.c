@@ -1245,7 +1245,7 @@ void import_arm_run_project(char *path) {
 		project      = armpack_decode(b);
 		project_blob = project;
 	}
-	preset_meta_t *meta = preset_meta_read(b);
+	preset_meta_t *meta = project->version != NULL && project->layer_datas == NULL ? preset_meta_read(b) : NULL; // Materials only, before the blob closes
 	import_arm_close_blob(path, b, mapped);
 
 	if (project->version != NULL && project->layer_datas == NULL) {

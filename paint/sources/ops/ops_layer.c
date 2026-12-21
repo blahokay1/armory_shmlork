@@ -967,6 +967,7 @@ void layers_create_image_mask(asset_t *asset) {
 	slot_layer_t_array_t *pointers = tab_layers_init_layer_map();
 	slot_layer_t         *m        = layers_new_mask(false, l, -1);
 	tab_layers_remap_all_layer_pointers(pointers);
+	make_material_parse_paint_material(true); // layers_new_mask parsed with the pre-remap indices
 	slot_layer_clear(m, 0x00000000, project_get_image(asset), 1.0, layers_default_rough, 0.0);
 	g_context->layer_preview_dirty = true;
 }

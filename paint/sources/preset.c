@@ -6,6 +6,10 @@
 static char *preset_target_names[]  = {"layer", "mask", "both"};
 static char *preset_layer_outputs[] = {"base", "opac", "occ", "rough", "met", "nor", "emis", "height", "subs"};
 
+static i32 preset_target(preset_meta_t *meta) {
+	return meta->target >= PRESET_TARGET_LAYER && meta->target <= PRESET_TARGET_BOTH ? meta->target : PRESET_TARGET_BOTH;
+}
+
 preset_meta_t *preset_meta_create(void) {
 	preset_meta_t *meta = calloc(1, sizeof(preset_meta_t));
 	meta->version       = 1;
@@ -37,7 +41,7 @@ char *preset_meta_encode(preset_meta_t *meta) {
 	json_encode_begin();
 	json_encode_i32("version", meta->version);
 	json_encode_string("kind", meta->kind);
-	json_encode_string("target", preset_target_names[meta->target]);
+	json_encode_string("target", preset_target_names[preset_target(meta)]);
 	json_encode_string("tags", meta->tags);
 	json_encode_bool("uses_bake_nodes", meta->uses_bake_nodes);
 	json_encode_bool("contains_paint", meta->contains_paint);
@@ -105,7 +109,7 @@ preset_meta_t *preset_meta_decode(char *json) {
 		ref->name               = string_copy(name);
 		any_array_push(meta->layer_refs, ref);
 	}
-	map_free(m);
+	map_free(m); // The map owns neither its keys nor its values
 	return meta;
 }
 
@@ -116,6 +120,7 @@ preset_meta_t *preset_meta_read(buffer_t *b) {
 	return meta;
 }
 
+// Metadata of an .arm file. path must already be resolved (absolute or relative to the process cwd)
 preset_meta_t *preset_meta_read_file(char *path) {
 	buffer_t *b = iron_file_map(path);
 	if (b == NULL) {
@@ -130,13 +135,14 @@ static char *preset_layer_channel(ui_node_canvas_t *canvas, ui_node_t *n) {
 	if (string_equals(n->type, "LAYER_MASK")) {
 		return "mask";
 	}
+	i32 socket = -1;
 	for (i32 i = 0; i < canvas->links->length; ++i) {
 		ui_node_link_t *l = canvas->links->buffer[i];
-		if (l->from_id == n->id) { // First outgoing link
-			return l->from_socket >= 0 && l->from_socket < 9 ? preset_layer_outputs[l->from_socket] : "";
+		if (l->from_id == n->id && (socket == -1 || l->from_socket < socket)) {
+			socket = l->from_socket; // Lowest linked output, not first in array order
 		}
 	}
-	return "";
+	return socket >= 0 && socket < 9 ? preset_layer_outputs[socket] : "";
 }
 
 static void preset_scan_canvas(preset_meta_t *meta, ui_node_canvas_t *canvas) {
@@ -169,19 +175,21 @@ static void preset_scan_canvas(preset_meta_t *meta, ui_node_canvas_t *canvas) {
 
 void preset_meta_scan(preset_meta_t *meta, ui_node_canvas_t *canvas) {
 	preset_scan_canvas(meta, canvas);
-	ui_node_canvas_t_array_t *groups = (ui_node_canvas_t_array_t *)any_array_create_from_raw((void *[]){}, 0);
+	ui_node_canvas_t_array_t *groups = (ui_node_canvas_t_array_t *)any_array_create(0);
 	ui_nodes_traverse_group(groups, canvas);
 	for (i32 i = 0; i < groups->length; ++i) {
 		preset_scan_canvas(meta, groups->buffer[i]);
 	}
+	// The group canvases are clones and have no free helper in the codebase
+	array_free(groups);
+	free(groups);
 }
 
 void preset_resolve_layer_refs(preset_meta_t *meta, ui_node_canvas_t_array_t *canvases) {
 	if (meta == NULL || meta->layer_refs->length == 0) {
 		return;
 	}
-	// i32_imap_t and any_imap_t have the same layout (keys, values)
-	i32_imap_t *map = (i32_imap_t *)any_imap_create();
+	i32_imap_t *map = i32_imap_create();
 	for (i32 i = 0; i < meta->layer_refs->length; ++i) {
 		preset_layer_ref_t *ref     = meta->layer_refs->buffer[i];
 		i32                 found   = -1;
@@ -203,6 +211,7 @@ void preset_resolve_layer_refs(preset_meta_t *meta, ui_node_canvas_t_array_t *ca
 	for (i32 i = 0; i < canvases->length; ++i) {
 		tab_layers_remap_layer_pointers(canvases->buffer[i]->nodes, map); // One pass, never per ref
 	}
+	i32_imap_free(map);
 }
 
 bool preset_can_drop(char *path, bool on_mask) {
@@ -235,7 +244,7 @@ char *preset_shelf_path(void) {
 }
 
 bool preset_is_shelf_path(char *path) {
-	char *shelf = preset_shelf_path();
+	char *shelf = string_tmp("%smaterials", (char *)iron_internal_save_path());
 	return string_equals(path, shelf) || string_equals(path, string_tmp("%s%s", shelf, PATH_SEP));
 }
 
@@ -244,49 +253,62 @@ void preset_shelf_ensure(void) {
 	if (!iron_is_directory(path)) {
 		iron_create_directory(path);
 	}
+	free(path);
 }
 
-static any_map_t *_preset_shelf_metas = NULL;
+typedef struct {
+	char          *path;
+	preset_meta_t *meta;
+} preset_shelf_entry_t;
+
+static any_array_t *_preset_shelf_cache = NULL;
 
 preset_meta_t *preset_shelf_meta(char *path) {
-	if (_preset_shelf_metas == NULL) {
-		_preset_shelf_metas = any_map_create();
+	if (_preset_shelf_cache == NULL) {
+		_preset_shelf_cache = any_array_create(0);
 	}
-	preset_meta_t *meta = any_map_get(_preset_shelf_metas, path);
-	if (meta == NULL) {
-		meta = path_is_project(path) ? preset_meta_read_file(path) : NULL;
-		if (meta == NULL) {
-			meta = preset_meta_create(); // A file without metadata is an ordinary material
+	for (i32 i = 0; i < _preset_shelf_cache->length; ++i) {
+		preset_shelf_entry_t *e = _preset_shelf_cache->buffer[i];
+		if (string_equals(e->path, path)) {
+			return e->meta;
 		}
-		any_map_set(_preset_shelf_metas, string_copy(path), meta);
 	}
+	preset_meta_t *meta = path_is_project(path) ? preset_meta_read_file(path) : NULL;
+	if (meta == NULL) {
+		meta = preset_meta_create(); // A file without metadata is an ordinary material
+	}
+	preset_shelf_entry_t *e = calloc(1, sizeof(preset_shelf_entry_t));
+	e->path                 = string_copy(path);
+	e->meta                 = meta;
+	any_array_push(_preset_shelf_cache, e);
 	return meta;
 }
 
 void preset_shelf_clear_cache(void) {
-	if (_preset_shelf_metas == NULL) {
+	if (_preset_shelf_cache == NULL) {
 		return;
 	}
-	// The map owns neither its keys nor its values
-	for (i32 i = 0; i < (i32)_preset_shelf_metas->keys->capacity; ++i) {
-		char *key = _preset_shelf_metas->keys->buffer[i];
-		if (key != NULL) {
-			free(key);
-			preset_meta_free(_preset_shelf_metas->values->buffer[i]);
-		}
+	for (i32 i = 0; i < _preset_shelf_cache->length; ++i) {
+		preset_shelf_entry_t *e = _preset_shelf_cache->buffer[i];
+		free(e->path);
+		preset_meta_free(e->meta);
+		free(e);
 	}
-	map_free(_preset_shelf_metas);
-	_preset_shelf_metas = NULL;
+	array_free(_preset_shelf_cache);
+	free(_preset_shelf_cache);
+	_preset_shelf_cache = NULL;
 }
 
 char *preset_target_label(preset_meta_t *meta) {
-	return meta->target == PRESET_TARGET_LAYER ? tr("Layer") : meta->target == PRESET_TARGET_MASK ? tr("Mask") : tr("Both");
+	i32 target = preset_target(meta);
+	return target == PRESET_TARGET_LAYER ? tr("Layer") : target == PRESET_TARGET_MASK ? tr("Mask") : tr("Both");
 }
 
 bool preset_matches_search(char *path, char *search) {
 	preset_meta_t *meta   = preset_shelf_meta(path);
-	char          *target = meta->target == PRESET_TARGET_BOTH ? "layer mask both" : preset_target_names[meta->target]; // Both is in every target search
-	char          *text   = string_tmp("%s %s", target, meta->tags);
+	i32            target = preset_target(meta);
+	char          *words  = target == PRESET_TARGET_BOTH ? "layer mask both" : preset_target_names[target]; // Both is in every target search
+	char          *text   = string_tmp("%s %s %s", words, preset_target_label(meta), meta->tags);
 	return string_index_of(to_lower_case(text), to_lower_case(search)) >= 0;
 }
 
@@ -295,6 +317,17 @@ static char      *_preset_save_tags;
 static i32        _preset_save_target;
 static char      *_preset_save_info;
 
+static bool preset_is_reserved_name(char *name) {
+	char *reserved[] = {"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+	                    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"};
+	for (i32 i = 0; i < (i32)(sizeof(reserved) / sizeof(reserved[0])); ++i) {
+		if (string_equals(to_upper_case(name), reserved[i])) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static char *preset_file_name(char *name) {
 	char *res = string_copy(name);
 	for (char *c = res; *c != '\0'; ++c) {
@@ -302,13 +335,26 @@ static char *preset_file_name(char *name) {
 			*c = '_';
 		}
 	}
-	res = trim_end(res);
-	return string_equals(res, "") ? "untitled" : res;
+	i32 len = string_length(res);
+	while (len > 0 && (res[len - 1] == ' ' || res[len - 1] == '\t')) {
+		res[--len] = '\0'; // Trim in place
+	}
+	if (string_equals(res, "")) {
+		free(res);
+		return string_copy("untitled");
+	}
+	if (preset_is_reserved_name(res)) {
+		char *safe = string("_%s", res); // CON.arm is still a reserved device name
+		free(res);
+		return safe;
+	}
+	return res;
 }
 
 static char *preset_available_path(char *base) {
 	char *path = string("%s.arm", base);
 	for (i32 i = 2; iron_file_exists(path); ++i) {
+		free(path);
 		path = string("%s_%d.arm", base, i);
 	}
 	return path;
@@ -322,14 +368,26 @@ static void preset_save_on_next_frame(void *_) {
 	preset_meta_scan(meta, g_context->material->canvas);
 
 	preset_shelf_ensure();
-	char *base = string("%s%s%s", preset_shelf_path(), PATH_SEP, preset_file_name(_preset_save_name));
+	char *shelf = preset_shelf_path();
+	char *file  = preset_file_name(_preset_save_name);
+	char *base  = string("%s%s%s", shelf, PATH_SEP, file);
+	free(shelf);
+	free(file);
 	char *path = preset_available_path(base);
+	free(base);
 	char *json = preset_meta_encode(meta);
 	export_arm_run_material_with_meta(path, json);
 	free(json);
 	preset_meta_free(meta);
 	tab_browser_refresh = true;
 	console_toast(iron_file_exists(path) ? tr("Preset saved") : tr("Preset could not be saved")); // The save fails silently
+	free(path);
+	free(_preset_save_name);
+	free(_preset_save_tags);
+	free(_preset_save_info);
+	_preset_save_name = NULL;
+	_preset_save_tags = NULL;
+	_preset_save_info = NULL;
 }
 
 static void preset_save_box_draw(void) {
@@ -353,17 +411,24 @@ static void preset_save_box_draw(void) {
 void preset_save_show(void) {
 	preset_meta_t *meta = preset_meta_create();
 	preset_meta_scan(meta, g_context->material->canvas);
+	free(_preset_save_name);
+	free(_preset_save_tags);
+	free(_preset_save_info);
 	_preset_save_name   = string_copy(g_context->material->canvas->name);
 	_preset_save_tags   = string_copy("");
 	_preset_save_target = PRESET_TARGET_BOTH;
 	_preset_save_info   = string_copy("");
 	if (meta->uses_bake_nodes) {
+		free(_preset_save_info);
 		_preset_save_info = string("%s\n", tr("Contains bake nodes"));
 	}
 	for (i32 i = 0; i < meta->layer_refs->length; ++i) {
-		preset_layer_ref_t *ref = meta->layer_refs->buffer[i];
-		_preset_save_info       = string("%s%s: %s\n", _preset_save_info, tr("Needs layer"), ref->name);
+		preset_layer_ref_t *ref  = meta->layer_refs->buffer[i];
+		char               *prev = _preset_save_info;
+		_preset_save_info        = string("%s%s: %s\n", prev, tr("Needs layer"), ref->name);
+		free(prev);
 	}
+	i32 lines = (meta->uses_bake_nodes ? 1 : 0) + meta->layer_refs->length;
 	preset_meta_free(meta);
-	ui_box_show_custom(&preset_save_box_draw, 400, 260, NULL, true, tr("Save as Preset"));
+	ui_box_show_custom(&preset_save_box_draw, 400, 260 + lines * 20, NULL, true, tr("Save as Preset"));
 }

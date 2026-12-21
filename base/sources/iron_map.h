@@ -46,6 +46,8 @@ typedef struct any_imap {
 } any_imap_t;
 
 void         i32_imap_set(i32_imap_t *m, int k, int v);
+i32_imap_t  *i32_imap_create();
+void         i32_imap_free(i32_imap_t *m);
 void         any_imap_set(any_imap_t *m, int k, void *v);
 int          i32_imap_get(i32_imap_t *m, int k);
 void        *any_imap_get(any_imap_t *m, int k);

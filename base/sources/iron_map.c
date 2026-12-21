@@ -247,6 +247,17 @@ i32_imap_t *i32_imap_create() {
 	return r;
 }
 
+void i32_imap_free(i32_imap_t *m) {
+	if (m == NULL) {
+		return;
+	}
+	array_free(m->keys);
+	free(m->keys);
+	array_free(m->values);
+	free(m->values);
+	free(m);
+}
+
 any_imap_t *any_imap_create() {
 	any_imap_t *r = calloc(1, sizeof(any_imap_t));
 	r->keys       = calloc(1, sizeof(i32_array_t));
