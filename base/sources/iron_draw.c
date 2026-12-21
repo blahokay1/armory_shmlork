@@ -751,6 +751,9 @@ bool draw_font_load(draw_font_t *font, int size) {
 gpu_texture_t *draw_font_get_texture(draw_font_t *font, int size) {
 	draw_font_load(font, size);
 	draw_font_image_t *img = draw_font_get_image_internal(font, size);
+	if (img == NULL) {
+		return NULL;
+	}
 	return img->tex;
 }
 
@@ -802,6 +805,9 @@ bool draw_font_get_baked_quad(draw_font_t *font, int size, draw_font_aligned_qua
 void draw_string(const char *text, float x, float y) {
 	draw_font_load(draw_font, draw_font_size);
 	draw_font_image_t       *img  = draw_font_get_image_internal(draw_font, draw_font_size);
+	if (img == NULL) {
+		return;
+	}
 	float                    xpos = x;
 	float                    ypos = y + img->baseline;
 	draw_font_aligned_quad_t q;
