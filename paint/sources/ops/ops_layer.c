@@ -882,6 +882,28 @@ void layers_create_fill_layer(uv_type_t uv_type, mat4_t decal_mat, i32 position,
 	sys_notify_on_next_frame(&layers_create_fill_layer_on_next_frame, NULL);
 }
 
+static void layers_fill_mask_on_next_frame(slot_layer_t *mask) {
+	if (array_index_of(g_project->_->layers, mask) == -1) {
+		return;
+	}
+	slot_material_t *dropped = g_context->material;
+	bool             refill  = mask->fill_material != NULL;
+	context_set_layer(mask);
+	if (refill) { // History stores the selected material
+		g_context->material = mask->fill_material;
+		history_to_paint_mask();
+		slot_layer_to_paint_layer(mask);
+		g_context->material = dropped;
+	}
+	history_to_fill_mask();
+	history_steps->buffer[history_steps->length - 1]->with_prev = refill;
+	slot_layer_to_fill_layer(mask);
+}
+
+void layers_fill_mask(slot_layer_t *mask) {
+	sys_notify_on_next_frame(&layers_fill_mask_on_next_frame, mask);
+}
+
 void tab_materials_button_new_on_next_frame(void *_);
 
 void layers_create_filter_on_next_frame(void *_) {

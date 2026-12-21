@@ -884,6 +884,12 @@ static bool tab_layers_slot_hidden(slot_layer_t *l) {
 	return false;
 }
 
+static slot_layer_t *tab_layers_drop_mask = NULL;
+
+slot_layer_t *tab_layers_get_drop_mask(void) {
+	return array_index_of(g_project->_->layers, tab_layers_drop_mask) != -1 ? tab_layers_drop_mask : NULL;
+}
+
 void tab_layers_draw_layer_slot(slot_layer_t *l, i32 i, bool mini, bool compact) {
 	if (tab_layers_slot_hidden(l)) {
 		return;
@@ -913,7 +919,11 @@ void tab_layers_draw_layer_slot(slot_layer_t *l, i32 i, bool mini, bool compact)
 			}
 		}
 	}
-	if (base_is_dragging && (base_drag_material != NULL || base_drag_swatch != NULL) && context_in_layers()) {
+	if (base_is_dragging && base_is_dragging_material() && context_in_layers() && slot_layer_is_mask(l) && mouse_y > absy && mouse_y < absy + half_h * 2) {
+		tab_layers_drop_mask = l;
+		ui_rect(0, 0, uiw / UI_SCALE() - 2, row_h, g_theme->HIGHLIGHT_COL, 2 * UI_SCALE());
+	}
+	else if (base_is_dragging && (base_is_dragging_material() || base_drag_swatch != NULL) && context_in_layers()) {
 		if (mouse_y > absy + half_h && mouse_y < absy + half_h * 3) {
 			g_context->drag_dest = i;
 			if (tab_layers_can_drop_new_layer(i)) {
@@ -937,6 +947,7 @@ void tab_layers_draw_layer_slot(slot_layer_t *l, i32 i, bool mini, bool compact)
 }
 
 void tab_layers_draw_slots(bool mini, bool compact) {
+	tab_layers_drop_mask = NULL;
 	for (i32 i = 0; i < g_project->_->layers->length; ++i) {
 		if (i >= g_project->_->layers->length) {
 			break; // Layer was deleted

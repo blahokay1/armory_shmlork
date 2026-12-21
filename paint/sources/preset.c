@@ -205,6 +205,31 @@ void preset_resolve_layer_refs(preset_meta_t *meta, ui_node_canvas_t_array_t *ca
 	}
 }
 
+bool preset_can_drop(char *path, bool on_mask) {
+	if (starts_with(path, "cloud") || !path_is_project(path)) {
+		return true;
+	}
+	preset_meta_t *meta = preset_meta_read_file(path);
+	if (meta == NULL) {
+		return true;
+	}
+	char *error = NULL;
+	if (!string_equals(meta->kind, "material")) {
+		error = tr("Preset kind is not supported");
+	}
+	else if (on_mask && meta->target == PRESET_TARGET_LAYER) {
+		error = tr("Preset can only be dropped on layers");
+	}
+	else if (!on_mask && meta->target == PRESET_TARGET_MASK) {
+		error = tr("Preset can only be dropped on masks");
+	}
+	preset_meta_free(meta);
+	if (error != NULL) {
+		console_toast(error);
+	}
+	return error == NULL;
+}
+
 char *preset_shelf_path(void) {
 	return string("%smaterials", (char *)iron_internal_save_path());
 }

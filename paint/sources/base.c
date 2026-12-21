@@ -125,7 +125,10 @@ void base_material_dropped() {
 			layers_create_fill_layer(uv_type, decal_mat, -1, object_mask);
 		}
 	}
-	if (context_in_layers() && tab_layers_can_drop_new_layer(g_context->drag_dest)) {
+	if (context_in_layers() && tab_layers_get_drop_mask() != NULL) {
+		layers_fill_mask(tab_layers_get_drop_mask());
+	}
+	else if (context_in_layers() && tab_layers_can_drop_new_layer(g_context->drag_dest)) {
 		uv_type_t uv_type   = keyboard_down("control") ? UV_TYPE_PROJECT : UV_TYPE_UVMAP;
 		mat4_t    decal_mat = uv_type == UV_TYPE_PROJECT ? ops_render_get_decal_mat() : mat4_nan();
 		layers_create_fill_layer(uv_type, decal_mat, g_context->drag_dest, -1);
@@ -381,7 +384,9 @@ void base_update(void *_) {
 			base_drag_swatch = NULL;
 		}
 		else if (base_drag_file != NULL) {
-			if (!context_in_browser()) {
+			bool on_mask = context_in_layers() && tab_layers_get_drop_mask() != NULL;
+			bool fills   = context_in_layers() || (context_in_3d_view() && g_config->tools != TOOLS_OBJECT);
+			if (!context_in_browser() && (!fills || preset_can_drop(base_drag_file, on_mask))) {
 				base_drop_x = mouse_x;
 				base_drop_y = mouse_y;
 
