@@ -304,7 +304,9 @@ void ui_header_draw_tool_properties() {
 			if (slot_layer_is_mask(g_context->layer)) {
 				context_set_layer(g_context->layer->parent);
 			}
-			slot_layer_t *m = layers_new_mask(false, g_context->layer, -1);
+			slot_layer_t_array_t *pointers = tab_layers_init_layer_map();
+			slot_layer_t         *m        = layers_new_mask(false, g_context->layer, -1);
+			tab_layers_remap_all_layer_pointers(pointers);
 			sys_notify_on_next_frame(&ui_header_draw_tool_properties_to_mask, m);
 			history_new_white_mask();
 		}

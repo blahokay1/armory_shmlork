@@ -735,6 +735,7 @@ slot_layer_t *layers_new_layer(bool clear, i32 position, slot_layer_t *parent) {
 		position = array_index_of(g_project->_->layers, parent);
 	}
 
+	slot_layer_t_array_t *pointers = tab_layers_init_layer_map();
 	if (position == -1) {
 		if (slot_layer_is_mask(g_context->layer) || slot_layer_is_filter(g_context->layer))
 			context_set_layer(g_context->layer->parent);
@@ -743,6 +744,7 @@ slot_layer_t *layers_new_layer(bool clear, i32 position, slot_layer_t *parent) {
 	else {
 		array_insert(g_project->_->layers, position, l);
 	}
+	tab_layers_remap_all_layer_pointers(pointers); // Before the reparse in context_set_layer
 
 	context_set_layer(l);
 
@@ -940,7 +942,9 @@ void layers_create_image_mask(asset_t *asset) {
 	}
 
 	history_new_layer();
-	slot_layer_t *m = layers_new_mask(false, l, -1);
+	slot_layer_t_array_t *pointers = tab_layers_init_layer_map();
+	slot_layer_t         *m        = layers_new_mask(false, l, -1);
+	tab_layers_remap_all_layer_pointers(pointers);
 	slot_layer_clear(m, 0x00000000, project_get_image(asset), 1.0, layers_default_rough, 0.0);
 	g_context->layer_preview_dirty = true;
 }
@@ -1677,6 +1681,9 @@ void tab_layers_remap_all_layer_pointers(slot_layer_t_array_t *old_layers) {
 	for (i32 i = 0; i < g_project->_->materials->length; ++i) {
 		slot_material_t *m = g_project->_->materials->buffer[i];
 		tab_layers_remap_layer_pointers(m->canvas->nodes, tab_layers_fill_layer_map(old_layers));
+	}
+	for (i32 i = 0; i < g_project->_->material_groups->length; ++i) {
+		tab_layers_remap_layer_pointers(g_project->_->material_groups->buffer[i]->canvas->nodes, tab_layers_fill_layer_map(old_layers));
 	}
 	ui_node_canvas_t_array_t *mesh_canvases = nodes_mesh_canvases();
 	for (i32 i = 0; i < mesh_canvases->length; ++i) {

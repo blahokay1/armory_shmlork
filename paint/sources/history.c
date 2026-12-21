@@ -533,8 +533,10 @@ void history_undo() {
 		}
 		else if (step->action == HISTORY_ACTION_NEW_LAYER || step->action == HISTORY_ACTION_NEW_BLACK_MASK || step->action == HISTORY_ACTION_NEW_WHITE_MASK ||
 		         step->action == HISTORY_ACTION_NEW_FILL_MASK) {
-			g_context->layer = g_project->_->layers->buffer[step->layer];
+			slot_layer_t_array_t *pointers = tab_layers_init_layer_map();
+			g_context->layer               = g_project->_->layers->buffer[step->layer];
 			slot_layer_delete(g_context->layer);
+			tab_layers_remap_all_layer_pointers(pointers);
 			g_context->layer = g_project->_->layers->buffer[step->layer > 0 ? step->layer - 1 : 0];
 		}
 		else if (step->action == HISTORY_ACTION_NEW_GROUP) {
@@ -830,7 +832,9 @@ void history_redo() {
 		         step->action == HISTORY_ACTION_NEW_FILL_MASK) {
 			slot_layer_t *parent = step->layer_parent > 0 ? g_project->_->layers->buffer[step->layer_parent - 1] : NULL;
 			slot_layer_t *l      = slot_layer_create("", step->layer_type, parent);
+			slot_layer_t_array_t *pointers = tab_layers_init_layer_map();
 			array_insert(g_project->_->layers, step->layer, l);
+			tab_layers_remap_all_layer_pointers(pointers);
 			if (step->action == HISTORY_ACTION_NEW_BLACK_MASK) {
 				sys_notify_on_next_frame(&history_redo_new_black_mask, l);
 			}
