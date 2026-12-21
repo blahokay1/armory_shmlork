@@ -3,7 +3,8 @@
 // Smart material presets: metadata stored as one JSON string under the
 // preset_meta key of a material .arm container
 
-static char *preset_target_names[] = {"layer", "mask", "both"};
+static char *preset_target_names[]  = {"layer", "mask", "both"};
+static char *preset_layer_outputs[] = {"base", "opac", "occ", "rough", "met", "nor", "emis", "height", "subs"};
 
 preset_meta_t *preset_meta_create(void) {
 	preset_meta_t *meta = calloc(1, sizeof(preset_meta_t));
@@ -123,4 +124,148 @@ preset_meta_t *preset_meta_read_file(char *path) {
 	preset_meta_t *meta = preset_meta_read(b);
 	iron_file_unmap(b);
 	return meta;
+}
+
+static char *preset_layer_channel(ui_node_canvas_t *canvas, ui_node_t *n) {
+	if (string_equals(n->type, "LAYER_MASK")) {
+		return "mask";
+	}
+	for (i32 i = 0; i < canvas->links->length; ++i) {
+		ui_node_link_t *l = canvas->links->buffer[i];
+		if (l->from_id == n->id) { // First outgoing link
+			return l->from_socket >= 0 && l->from_socket < 9 ? preset_layer_outputs[l->from_socket] : "";
+		}
+	}
+	return "";
+}
+
+static void preset_scan_canvas(preset_meta_t *meta, ui_node_canvas_t *canvas) {
+	for (i32 i = 0; i < canvas->nodes->length; ++i) {
+		ui_node_t *n = canvas->nodes->buffer[i];
+		if (string_equals(n->type, "TEX_BAKE")) {
+			meta->uses_bake_nodes = true;
+		}
+		if (!string_equals(n->type, "LAYER") && !string_equals(n->type, "LAYER_MASK")) {
+			continue;
+		}
+		i32 index = (i32)n->buttons->buffer[0]->default_value->buffer[0];
+		if (index < 0 || index >= g_project->_->layers->length) {
+			continue; // Outside the layer stack
+		}
+		bool known = false;
+		for (i32 j = 0; j < meta->layer_refs->length; ++j) {
+			known |= ((preset_layer_ref_t *)meta->layer_refs->buffer[j])->index == index;
+		}
+		if (known) {
+			continue; // One ref per distinct index
+		}
+		preset_layer_ref_t *ref = calloc(1, sizeof(preset_layer_ref_t));
+		ref->index              = index;
+		ref->channel            = string_copy(preset_layer_channel(canvas, n));
+		ref->name               = string_copy(g_project->_->layers->buffer[index]->name);
+		any_array_push(meta->layer_refs, ref);
+	}
+}
+
+void preset_meta_scan(preset_meta_t *meta, ui_node_canvas_t *canvas) {
+	preset_scan_canvas(meta, canvas);
+	ui_node_canvas_t_array_t *groups = (ui_node_canvas_t_array_t *)any_array_create_from_raw((void *[]){}, 0);
+	ui_nodes_traverse_group(groups, canvas);
+	for (i32 i = 0; i < groups->length; ++i) {
+		preset_scan_canvas(meta, groups->buffer[i]);
+	}
+}
+
+char *preset_shelf_path(void) {
+	return string("%smaterials", (char *)iron_internal_save_path());
+}
+
+bool preset_is_shelf_path(char *path) {
+	char *shelf = preset_shelf_path();
+	return string_equals(path, shelf) || string_equals(path, string_tmp("%s%s", shelf, PATH_SEP));
+}
+
+void preset_shelf_ensure(void) {
+	char *path = preset_shelf_path();
+	if (!iron_is_directory(path)) {
+		iron_create_directory(path);
+	}
+}
+
+static char      *_preset_save_name;
+static char      *_preset_save_tags;
+static i32        _preset_save_target;
+static char      *_preset_save_info;
+
+static char *preset_file_name(char *name) {
+	char *res = string_copy(name);
+	for (char *c = res; *c != '\0'; ++c) {
+		if ((unsigned char)*c < 32 || strchr("\\/:*?\"<>|", *c) != NULL) {
+			*c = '_';
+		}
+	}
+	res = trim_end(res);
+	return string_equals(res, "") ? "untitled" : res;
+}
+
+static char *preset_available_path(char *base) {
+	char *path = string("%s.arm", base);
+	for (i32 i = 2; iron_file_exists(path); ++i) {
+		path = string("%s_%d.arm", base, i);
+	}
+	return path;
+}
+
+static void preset_save_on_next_frame(void *_) {
+	preset_meta_t *meta = preset_meta_create();
+	meta->target        = _preset_save_target;
+	free(meta->tags);
+	meta->tags = string_copy(_preset_save_tags);
+	preset_meta_scan(meta, g_context->material->canvas);
+
+	preset_shelf_ensure();
+	char *base = string("%s%s%s", preset_shelf_path(), PATH_SEP, preset_file_name(_preset_save_name));
+	char *path = preset_available_path(base);
+	char *json = preset_meta_encode(meta);
+	export_arm_run_material_with_meta(path, json);
+	free(json);
+	preset_meta_free(meta);
+	tab_browser_refresh = true;
+	console_toast(iron_file_exists(path) ? tr("Preset saved") : tr("Preset could not be saved")); // The save fails silently
+}
+
+static void preset_save_box_draw(void) {
+	ui_text_input(&_preset_save_name, tr("Name"), UI_ALIGN_LEFT, true, true);
+	ui_text_input(&_preset_save_tags, tr("Tags"), UI_ALIGN_LEFT, true, true);
+	string_array_t *targets = (string_array_t *)any_array_create_from_raw_tmp((void *[]){tr("Layer"), tr("Mask"), tr("Both")}, 3);
+	ui_inline_radio(&_preset_save_target, targets, UI_ALIGN_LEFT);
+	if (!string_equals(_preset_save_info, "")) {
+		ui_text(_preset_save_info, UI_ALIGN_LEFT, 0x00000000);
+	}
+	ui_row2();
+	if (ui_icon_button(tr("Cancel"), ICON_CLOSE, UI_ALIGN_CENTER)) {
+		ui_box_hide();
+	}
+	if (ui_icon_button(tr("Save"), ICON_CHECK, UI_ALIGN_CENTER)) {
+		ui_box_hide();
+		sys_notify_on_next_frame(&preset_save_on_next_frame, NULL);
+	}
+}
+
+void preset_save_show(void) {
+	preset_meta_t *meta = preset_meta_create();
+	preset_meta_scan(meta, g_context->material->canvas);
+	_preset_save_name   = string_copy(g_context->material->canvas->name);
+	_preset_save_tags   = string_copy("");
+	_preset_save_target = PRESET_TARGET_BOTH;
+	_preset_save_info   = string_copy("");
+	if (meta->uses_bake_nodes) {
+		_preset_save_info = string("%s\n", tr("Contains bake nodes"));
+	}
+	for (i32 i = 0; i < meta->layer_refs->length; ++i) {
+		preset_layer_ref_t *ref = meta->layer_refs->buffer[i];
+		_preset_save_info       = string("%s%s: %s\n", _preset_save_info, tr("Needs layer"), ref->name);
+	}
+	preset_meta_free(meta);
+	ui_box_show_custom(&preset_save_box_draw, 400, 260, NULL, true, tr("Save as Preset"));
 }

@@ -170,6 +170,11 @@ void tab_materials_draw_slots_menu() {
 		box_export_show_material();
 	}
 
+	if (ui_menu_button(tr("Save as Preset"), "", ICON_SAVE)) {
+		context_select_material(i);
+		preset_save_show();
+	}
+
 	if (ui_menu_button(tr("Bake"), "", ICON_BAKE)) {
 		context_select_material(i);
 		box_export_show_bake_material();

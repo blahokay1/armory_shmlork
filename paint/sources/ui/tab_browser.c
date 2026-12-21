@@ -142,6 +142,12 @@ void tab_browser_go_to_disk() {
 #endif
 }
 
+void tab_browser_go_to_presets() {
+	preset_shelf_ensure();
+	tab_browser_path         = preset_shelf_path();
+	tab_browser_scroll_reset = true;
+}
+
 static void tab_browser_go_up() {
 	ui_files_go_up(&tab_browser_path);
 	tab_browser_scroll_path = string_copy(tab_browser_path);
@@ -153,6 +159,9 @@ void tab_browser_draw_side_menu() {
 	}
 	if (ui_menu_button(tr("Disk"), "", ICON_STORAGE)) {
 		tab_browser_go_to_disk();
+	}
+	if (ui_menu_button(tr("Presets"), "", ICON_SPHERE)) {
+		tab_browser_go_to_presets();
 	}
 }
 
@@ -338,6 +347,10 @@ void tab_browser_draw(i32 *htab) {
 
 			if (ui_icon_button(tr("Disk"), ICON_STORAGE, UI_ALIGN_LEFT)) {
 				tab_browser_go_to_disk();
+			}
+
+			if (ui_icon_button(tr("Presets"), ICON_SPHERE, UI_ALIGN_LEFT)) {
+				tab_browser_go_to_presets();
 			}
 
 			for (i32 i = 0; i < g_config->bookmarks->length; ++i) {
