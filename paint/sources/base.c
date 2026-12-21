@@ -118,7 +118,9 @@ void base_material_dropped() {
 	slot_layer_t *drop_mask = _base_drop_mask;
 	_base_drop_mask         = NULL;
 	// Material drag and dropped onto viewport or layers tab
-	if (context_in_3d_view()) {
+	// A captured mask wins: the drop happened on the layer stack, and this may
+	// run later with the cursor somewhere else entirely.
+	if (drop_mask == NULL && context_in_3d_view()) {
 		mesh_object_t *o = base_drop_object();
 		if (g_config->tools == TOOLS_OBJECT) {
 			tab_meshes_assign_material(o, base_drag_material);
