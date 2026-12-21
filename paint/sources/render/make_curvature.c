@@ -58,15 +58,35 @@ static bool make_curvature_usable(mesh_object_t *o) {
 	       mesh_data_get_vertex_array(o->data, "tex") != NULL;
 }
 
-static void make_curvature_free_mesh() {
-	free(make_curvature_mesh.p);
-	free(make_curvature_mesh.n);
-	free(make_curvature_mesh.uv);
-	memset(&make_curvature_mesh, 0, sizeof(make_curvature_mesh_t));
+static void make_curvature_free_mesh(make_curvature_mesh_t *m) {
+	free(m->p);
+	free(m->n);
+	free(m->uv);
+	memset(m, 0, sizeof(make_curvature_mesh_t));
 }
 
-static void make_curvature_read_mesh() {
-	make_curvature_free_mesh();
+// Moves a corner from object to world space, normals take the cofactor matrix to survive uneven scaling
+static void make_curvature_to_world(mat4_t w, f32 *p, f32 *n) {
+	vec4_t v    = vec4_apply_mat4((vec4_t){p[0], p[1], p[2], 1.0}, w);
+	f32    c[9] = {w.m11 * w.m22 - w.m12 * w.m21, w.m12 * w.m20 - w.m10 * w.m22, w.m10 * w.m21 - w.m11 * w.m20,
+	               w.m02 * w.m21 - w.m01 * w.m22, w.m00 * w.m22 - w.m02 * w.m20, w.m01 * w.m20 - w.m00 * w.m21,
+	               w.m01 * w.m12 - w.m02 * w.m11, w.m02 * w.m10 - w.m00 * w.m12, w.m00 * w.m11 - w.m01 * w.m10};
+	f32    s    = w.m00 * c[0] + w.m01 * c[1] + w.m02 * c[2] < 0.0 ? -1.0 : 1.0; // Mirrored
+	f32    r[3];
+	for (i32 k = 0; k < 3; ++k) {
+		r[k] = (n[0] * c[k] + n[1] * c[3 + k] + n[2] * c[6 + k]) * s;
+	}
+	p[0] = v.x;
+	p[1] = v.y;
+	p[2] = v.z;
+	n[0] = r[0];
+	n[1] = r[1];
+	n[2] = r[2];
+	make_curvature_norm(n);
+}
+
+static void make_curvature_read_mesh(make_curvature_mesh_t *m, bool world) {
+	make_curvature_free_mesh(m);
 	mesh_object_t_array_t *objs  = g_project->_->paint_objects;
 	i32                    count = 0;
 	for (i32 i = 0; i < objs->length; ++i) {
@@ -74,12 +94,11 @@ static void make_curvature_read_mesh() {
 			count += objs->buffer[i]->data->index_array->length / 3;
 		}
 	}
-	make_curvature_mesh_t *m = &make_curvature_mesh;
-	m->count                 = count;
-	m->p                     = malloc(sizeof(f32) * count * 9);
-	m->n                     = malloc(sizeof(f32) * count * 9);
-	m->uv                    = malloc(sizeof(f32) * count * 6);
-	i32 c                    = 0;
+	m->count = count;
+	m->p     = malloc(sizeof(f32) * count * 9);
+	m->n     = malloc(sizeof(f32) * count * 9);
+	m->uv    = malloc(sizeof(f32) * count * 6);
+	i32 c    = 0;
 	for (i32 i = 0; i < objs->length; ++i) {
 		mesh_object_t *o = objs->buffer[i];
 		if (!make_curvature_usable(o)) {
@@ -107,6 +126,9 @@ static void make_curvature_read_mesh() {
 			n[1]    = nor != NULL ? nor->buffer[vi * 2 + 1] / 32767.0 : 0.0;
 			n[2]    = pos->buffer[vi * 4 + 3] / 32767.0;
 			make_curvature_norm(n);
+			if (world) {
+				make_curvature_to_world(o->base->transform->world, p, n);
+			}
 			m->uv[c * 2]     = tex->buffer[vi * 2] / 32767.0 * scale + tile_x;
 			m->uv[c * 2 + 1] = tex->buffer[vi * 2 + 1] / 32767.0 * scale + tile_y;
 		}
@@ -262,11 +284,14 @@ typedef struct make_curvature_eval {
 	f32  axis[3];
 	bool use_axis;
 	bool convex;
+	// Replaces the curvature gather when set. p is on the flat triangle, index is the texel, y * w + x
+	f32 (*texel)(void *data, f32 *p, f32 *n, f32 *face_n, i32 index);
+	void *data;
 } make_curvature_eval_t;
 
 // Triangles too small to cover any texel centre are splatted once at their centroid
-static void make_curvature_splat_centroid(make_curvature_grid_t *g, i32 t) {
-	f32 *P     = make_curvature_mesh.p + t * 9;
+static void make_curvature_splat_centroid(make_curvature_grid_t *g, make_curvature_mesh_t *m, i32 t) {
+	f32 *P     = m->p + t * 9;
 	f32  e1[3] = {P[3] - P[0], P[4] - P[1], P[5] - P[2]};
 	f32  e2[3] = {P[6] - P[0], P[7] - P[1], P[8] - P[2]};
 	f32  n[3]  = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
@@ -313,8 +338,8 @@ static i32 make_curvature_lattice_size(f32 *P, f32 size) {
 // Walks the texels of the triangles within rows [row0, row1). Splatting weighs each texel by the surface
 // area it covers and marks the triangle covered. A triangle within these rows that covers no texel centre
 // is only seen by this pass, so it is splatted at its centroid right away.
-static void make_curvature_raster(make_curvature_grid_t *g, i32 w, i32 h, i32 row0, i32 row1, i32 *tris, i32 count, make_curvature_eval_t *e, u8 *covered) {
-	make_curvature_mesh_t *m = &make_curvature_mesh;
+static void make_curvature_raster(make_curvature_grid_t *g, make_curvature_mesh_t *m, i32 w, i32 h, i32 row0, i32 row1, i32 *tris, i32 count,
+                                  make_curvature_eval_t *e, u8 *covered) {
 	for (i32 i = 0; i < count; ++i) {
 		i32  t  = tris[e != NULL ? count - 1 - i : i];
 		f32 *uv = m->uv + t * 6;
@@ -382,6 +407,18 @@ static void make_curvature_raster(make_curvature_grid_t *g, i32 w, i32 h, i32 ro
 						n[k] = N[k] * b0 + N[3 + k] * b1 + N[6 + k] * b2;
 					}
 					make_curvature_norm(n);
+					if (e != NULL && e->texel != NULL) {
+						f32 s = cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] < 0.0 ? -1.0 : 1.0;
+						f32 face_n[3];
+						for (i32 k = 0; k < 3; ++k) {
+							p[k]      = P[k] * b0 + P[3 + k] * b1 + P[6 + k] * b2;
+							face_n[k] = world > 0.0 ? cr[k] * s : n[k];
+						}
+						make_curvature_norm(face_n);
+						e->out[y * w + x]  = e->texel(e->data, p, n, face_n, y * w + x);
+						e->mask[y * w + x] = 1;
+						continue;
+					}
 					if (e == NULL) {
 						make_curvature_grid_visit(g, p, n, per_texel, true, NULL);
 						hit = true;
@@ -409,7 +446,7 @@ static void make_curvature_raster(make_curvature_grid_t *g, i32 w, i32 h, i32 ro
 				}
 			}
 			if (e == NULL && !hit && top >= row0 && bottom < row1) {
-				make_curvature_splat_centroid(g, t);
+				make_curvature_splat_centroid(g, m, t);
 				hit = true;
 			}
 			if (hit) {
@@ -420,10 +457,10 @@ static void make_curvature_raster(make_curvature_grid_t *g, i32 w, i32 h, i32 ro
 }
 
 // Triangles that are not found covered by the raster pass
-static void make_curvature_splat_uncovered(make_curvature_grid_t *g, u8 *covered) {
-	for (i32 t = 0; t < make_curvature_mesh.count; ++t) {
+static void make_curvature_splat_uncovered(make_curvature_grid_t *g, make_curvature_mesh_t *m, u8 *covered) {
+	for (i32 t = 0; t < m->count; ++t) {
 		if (!covered[t]) {
-			make_curvature_splat_centroid(g, t);
+			make_curvature_splat_centroid(g, m, t);
 		}
 	}
 }
@@ -455,11 +492,10 @@ static void make_curvature_grid_merge(make_curvature_grid_t *dst, make_curvature
 #define MAKE_CURVATURE_MAX_THREADS 64
 
 // Triangles overlapping each chunk of rows, in triangle order: chunk c lists tris[start[c]] to tris[start[c + 1] - 1]
-static i32 *make_curvature_buckets(i32 h, i32 **start_out) {
-	make_curvature_mesh_t *m      = &make_curvature_mesh;
-	i32                    chunks = (h + MAKE_CURVATURE_CHUNK - 1) / MAKE_CURVATURE_CHUNK;
-	i32                   *range  = malloc(sizeof(i32) * math_max(m->count, 1) * 2);
-	i32                   *start  = calloc(chunks + 2, sizeof(i32));
+static i32 *make_curvature_buckets(make_curvature_mesh_t *m, i32 h, i32 **start_out) {
+	i32  chunks = (h + MAKE_CURVATURE_CHUNK - 1) / MAKE_CURVATURE_CHUNK;
+	i32 *range  = malloc(sizeof(i32) * math_max(m->count, 1) * 2);
+	i32 *start  = calloc(chunks + 2, sizeof(i32));
 	for (i32 t = 0; t < m->count; ++t) {
 		f32 *uv          = m->uv + t * 6;
 		f32  top         = floorf(fminf(uv[1], fminf(uv[3], uv[5])) * h);
@@ -485,6 +521,7 @@ static i32 *make_curvature_buckets(i32 h, i32 **start_out) {
 }
 
 typedef struct make_curvature_job {
+	make_curvature_mesh_t     *mesh;
 	make_curvature_grid_t     *grid;
 	make_curvature_grid_t     *merged;
 	struct make_curvature_job *all;
@@ -514,8 +551,8 @@ static void make_curvature_raster_thread(void *param) {
 	make_curvature_job_t *j = param;
 	for (i32 y = j->index * MAKE_CURVATURE_CHUNK; y < j->h; y += j->count * MAKE_CURVATURE_CHUNK) {
 		i32 c = y / MAKE_CURVATURE_CHUNK;
-		make_curvature_raster(j->grid, j->w, j->h, y, math_min(y + MAKE_CURVATURE_CHUNK, j->h), j->tris + j->start[c], j->start[c + 1] - j->start[c], j->eval,
-		                      j->covered);
+		make_curvature_raster(j->grid, j->mesh, j->w, j->h, y, math_min(y + MAKE_CURVATURE_CHUNK, j->h), j->tris + j->start[c],
+		                      j->start[c + 1] - j->start[c], j->eval, j->covered);
 	}
 }
 
@@ -608,6 +645,22 @@ static f32 make_curvature_input(ui_node_t *node, i32 socket, ui_node_canvas_t *c
 	return node->inputs->buffer[socket]->default_value->buffer[0];
 }
 
+// Replaces the image stored under id with a single channel one
+static void make_curvature_upload(f32 *out, i32 w, i32 h, char *id) {
+	u16     *hb = malloc(w * h * 2);
+	buffer_t b  = {.buffer = (u8 *)hb, .length = w * h * 2};
+	for (i32 i = 0; i < w * h; ++i) {
+		hb[i] = float_to_half_fast(out[i]);
+	}
+	gpu_texture_t *image = any_map_get(g_context->node_previews, id);
+	if (image != NULL) {
+		gpu_delete_texture(image);
+	}
+	image = gpu_create_texture_from_bytes_raw(&b, w, h, GPU_TEXTURE_FORMAT_R16);
+	any_map_set(g_context->node_previews, string_copy(id), image);
+	free(hb);
+}
+
 void make_curvature_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_array_t *parents, char *id) {
 	ui_node_canvas_t *canvas   = group != NULL ? group : g_context->material->canvas;
 	i32               res_x    = math_floor(config_get_texture_res_x());
@@ -619,7 +672,7 @@ void make_curvature_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_arr
 	u64               key      = make_curvature_objects_key();
 
 	if (make_curvature_mesh.key != key || make_curvature_mesh.p == NULL) {
-		make_curvature_read_mesh();
+		make_curvature_read_mesh(&make_curvature_mesh, false);
 		make_curvature_mesh.key = key;
 	}
 
@@ -655,13 +708,13 @@ void make_curvature_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_arr
 	make_curvature_job_t jobs[MAKE_CURVATURE_MAX_THREADS];
 	u8                  *covered = calloc(math_max(make_curvature_mesh.count, 1), 1);
 	i32                 *start;
-	i32                 *tris = make_curvature_buckets(res_y, &start);
+	i32                 *tris = make_curvature_buckets(&make_curvature_mesh, res_y, &start);
 	// Each thread splats into its own grid, merged afterwards in a fixed order
 	make_curvature_grid_t grids[MAKE_CURVATURE_MAX_THREADS];
 	for (i32 i = 0; i < threads; ++i) {
 		grids[i] = make_curvature_grid_sharded(size, threads, 1 << 12);
 		jobs[i] =
-		    (make_curvature_job_t){.grid = &grids[i], .tris = tris, .start = start, .covered = covered, .w = res_x, .h = res_y, .index = i, .count = threads};
+		    (make_curvature_job_t){.mesh = &make_curvature_mesh, .grid = &grids[i], .tris = tris, .start = start, .covered = covered, .w = res_x, .h = res_y, .index = i, .count = threads};
 	}
 	make_curvature_run(jobs, threads, make_curvature_raster_thread);
 	u32 total = 0;
@@ -684,7 +737,7 @@ void make_curvature_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_arr
 	for (i32 i = 0; i < threads; ++i) {
 		make_curvature_grid_free(&grids[i]);
 	}
-	make_curvature_splat_uncovered(&g, covered);
+	make_curvature_splat_uncovered(&g, &make_curvature_mesh, covered);
 	free(covered);
 	// Gather only reads the grid, every thread writes its own rows
 	for (i32 i = 0; i < threads; ++i) {
@@ -696,18 +749,7 @@ void make_curvature_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_arr
 	free(tris);
 	free(start);
 	make_curvature_dilate(out, mask, res_x, res_y, math_max(g_config->dilate_radius, 4), jobs, threads);
-	u16     *hb = malloc(res_x * res_y * 2);
-	buffer_t b  = {.buffer = (u8 *)hb, .length = res_x * res_y * 2};
-	for (i32 i = 0; i < res_x * res_y; ++i) {
-		hb[i] = float_to_half_fast(out[i]);
-	}
+	make_curvature_upload(out, res_x, res_y, id);
 	free(out);
 	free(mask);
-
-	if (image != NULL) {
-		gpu_delete_texture(image);
-	}
-	image = gpu_create_texture_from_bytes_raw(&b, res_x, res_y, GPU_TEXTURE_FORMAT_R16);
-	any_map_set(g_context->node_previews, string_copy(id), image);
-	free(hb);
 }

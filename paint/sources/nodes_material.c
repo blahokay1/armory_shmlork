@@ -30,6 +30,7 @@ void nodes_material_init() {
 	camera_texture_node_init();
 	checker_texture_node_init();
 	curvature_bake_node_init();
+	occlusion_bake_node_init();
 	gabor_texture_node_init();
 	gradient_texture_node_init();
 	hair_node_init();

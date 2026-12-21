@@ -137,6 +137,56 @@ void test_cavity() {
 	check(at(r, 0.50) < 5, "cavity: flat is black");
 }
 
+ui_node_t *build_occlusion() {
+	script_material_create("occlusion");
+	ui_node_t *n = script_material_create_node("BAKE_OCCLUSION");
+	script_material_connect(n, 0, script_material_get_node("OUTPUT_MATERIAL_PBR"), 0);
+	return n;
+}
+
+void test_occlusion() {
+	new_mask_scene();
+	ui_node_t *n = build_occlusion();
+	check(n != NULL, "occlusion: node exists");
+	double t0 = sys_time();
+	script_material_update();
+	double first = sys_time() - t0;
+	mask         = script_layer_new_mask(white, 2);
+	t0           = sys_time();
+	script_material_update();
+	double second = sys_time() - t0;
+	printf("occlusion bake %.3f s, unchanged %.3f s", first, second);
+	f32_array_t *r = grab();
+	report("occlusion", r);
+	check(at(r, 0.30) < 180, "occlusion: groove floor is darker");
+	check(at(r, 0.50) > 245 && at(r, 0.70) > 245, "occlusion: flat and ridge top are open");
+	check(second < first * 0.5, "occlusion: unchanged settings do not rebake");
+	script_material_set_float(n, 1, 0, 0.0);
+	script_material_update();
+	script_layer_update(mask);
+	check(at(grab(), 0.30) > 250, "occlusion: strength 0 is open");
+}
+
+// grooves_plate.obj: a plate hovers over the flat part at .45 to .55
+void test_plate() {
+	new_mask_scene();
+	build_occlusion();
+	script_material_update();
+	mask           = script_layer_new_mask(white, 2);
+	f32_array_t *r = grab();
+	report("plate", r);
+	check(at(r, 0.50) < 128, "occlusion: other objects cast");
+	check(at(r, 0.10) > 245, "occlusion: zero-area triangle is harmless");
+	object_t *o = script_get_object("Plate");
+	o->transform->loc.y -= 0.25; // Lifted off the strip, obj up is -y. Far moves would grow the bounds and the radius
+	transform_build_matrix(o->transform);
+	script_material_update();
+	script_layer_update(mask);
+	r = grab();
+	report("plate moved", r);
+	check(at(r, 0.50) > 245, "occlusion: follows object placement");
+}
+
 // Continues from test_cavity, the hook runs on a later frame
 void test_mesh_edit() {
 	before = grab();
@@ -170,18 +220,21 @@ void finish() {
 void step_grooves() {
 	phase += 1;
 	if (phase == 1) {
-		test_curvature();
+		test_occlusion();
 	}
 	else if (phase == 2) {
-		test_cavity();
+		test_curvature();
 	}
 	else if (phase == 3) {
+		test_cavity();
+	}
+	else if (phase == 4) {
 		test_mesh_edit(); // Changes the mesh, keep last
 	}
-	else if (phase == 7) {
+	else if (phase == 8) {
 		test_mesh_edit_result();
 	}
-	else if (phase > 7) {
+	else if (phase > 8) {
 		finish();
 		return;
 	}
@@ -190,6 +243,7 @@ void step_grooves() {
 
 void main() {
 	if (script_get_object("Plate") != NULL) {
+		test_plate();
 		finish();
 	}
 	else if (script_get_object("Grooves") != NULL) {

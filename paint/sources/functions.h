@@ -1040,6 +1040,7 @@ void                      make_material_parse_paint_material(bool bake_previews)
 void                      make_material_bake_node_previews();
 bool                      make_material_has_mesh_bake(slot_material_t *m);
 void                      make_curvature_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_array_t *parents, char *id);
+void                      make_occlusion_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_array_t *parents, char *id);
 void                      sky_texture_node_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_array_t *parents, char *id);
 gpu_texture_t            *sky_texture_node_preview_image(ui_node_t *node, ui_node_t_array_t *parents);
 void                      terrain_node_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_array_t *parents, char *id);
@@ -1539,6 +1540,7 @@ void              uv_map_node_init();
 void              wave_texture_node_init();
 void              clamp_node_init();
 void              curvature_bake_node_init();
+void              occlusion_bake_node_init();
 void              sky_texture_node_init();
 void              terrain_node_init();
 void              ocean_node_init();
