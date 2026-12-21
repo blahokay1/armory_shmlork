@@ -176,6 +176,35 @@ void preset_meta_scan(preset_meta_t *meta, ui_node_canvas_t *canvas) {
 	}
 }
 
+void preset_resolve_layer_refs(preset_meta_t *meta, ui_node_canvas_t_array_t *canvases) {
+	if (meta == NULL || meta->layer_refs->length == 0) {
+		return;
+	}
+	// i32_imap_t and any_imap_t have the same layout (keys, values)
+	i32_imap_t *map = (i32_imap_t *)any_imap_create();
+	for (i32 i = 0; i < meta->layer_refs->length; ++i) {
+		preset_layer_ref_t *ref     = meta->layer_refs->buffer[i];
+		i32                 found   = -1;
+		i32                 matches = 0;
+		for (i32 j = 0; j < g_project->_->layers->length; ++j) {
+			if (string_equals(g_project->_->layers->buffer[j]->name, ref->name)) {
+				found = j;
+				matches++;
+			}
+		}
+		if (matches == 1) {
+			i32_imap_set(map, ref->index, found);
+		}
+		else {
+			console_toast(string("%s: %s (%s %d, %s)", matches == 0 ? tr("Preset layer not found") : tr("Preset layer name is ambiguous"), ref->name,
+			                     tr("index"), ref->index, ref->channel));
+		}
+	}
+	for (i32 i = 0; i < canvases->length; ++i) {
+		tab_layers_remap_layer_pointers(canvases->buffer[i]->nodes, map); // One pass, never per ref
+	}
+}
+
 char *preset_shelf_path(void) {
 	return string("%smaterials", (char *)iron_internal_save_path());
 }

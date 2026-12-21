@@ -891,7 +891,7 @@ static void import_arm_import_groups(project_t *project, ui_node_canvas_t_array_
 	array_delete(cloned);
 }
 
-static void import_arm_import_materials(project_t *project, char *path, i32_array_t *selected, bool delete_blob) {
+static void import_arm_import_materials(project_t *project, char *path, i32_array_t *selected, bool delete_blob, preset_meta_t *meta) {
 	if (project->material_nodes == NULL || project->material_nodes->length == 0) {
 		if (delete_blob) {
 			data_delete_blob(path);
@@ -942,11 +942,16 @@ static void import_arm_import_materials(project_t *project, char *path, i32_arra
 		}
 		any_array_push(g_project->_->materials, g_context->material);
 		any_array_push(imported, g_context->material);
-		any_array_push(mat_canvases, c);
+		any_array_push(mat_canvases, g_context->material->canvas); // The live canvas, slot_material_create clones c
 		history_new_material();
 	}
 
+	i32 first_group = g_project->_->material_groups->length;
 	import_arm_import_groups(project, mat_groups, mat_canvases, g_project->_->material_groups, src_to_dest_asset, NULL);
+	for (i32 i = first_group; i < g_project->_->material_groups->length; ++i) {
+		any_array_push(mat_canvases, g_project->_->material_groups->buffer[i]->canvas);
+	}
+	preset_resolve_layer_refs(meta, mat_canvases);
 
 	if (src_to_dest_asset != NULL) {
 		array_delete(src_to_dest_asset);
@@ -1130,8 +1135,8 @@ void import_arm_run_mesh_append(char *path) {
 	}
 }
 
-void import_arm_run_material_from_project(project_t *project, char *path) {
-	import_arm_import_materials(project, path, NULL, true);
+void import_arm_run_material_from_project(project_t *project, char *path, preset_meta_t *meta) {
+	import_arm_import_materials(project, path, NULL, true, meta);
 }
 
 void import_arm_append(project_t *project, void *blob, char *path, i32_array_t *mesh_selected, i32_array_t *material_selected) {
@@ -1159,7 +1164,7 @@ void import_arm_append(project_t *project, void *blob, char *path, i32_array_t *
 			}
 		}
 		if (import_arm_has_selected(to_import)) {
-			import_arm_import_materials(project, path, to_import, false);
+			import_arm_import_materials(project, path, to_import, false, NULL);
 		}
 		array_delete(to_import);
 	}
@@ -1240,12 +1245,13 @@ void import_arm_run_project(char *path) {
 		project      = armpack_decode(b);
 		project_blob = project;
 	}
+	preset_meta_t *meta = preset_meta_read(b);
 	import_arm_close_blob(path, b, mapped);
 
 	if (project->version != NULL && project->layer_datas == NULL) {
 		// Import as material
 		if (project->material_nodes != NULL) {
-			import_arm_run_material_from_project(project, path);
+			import_arm_run_material_from_project(project, path, meta);
 		}
 		// Import as brush
 		else if (project->brush_nodes != NULL) {
@@ -1256,8 +1262,10 @@ void import_arm_run_project(char *path) {
 			import_arm_run_swatches_from_project(project, path, false);
 		}
 		import_arm_free_decoded(project, project_blob);
+		preset_meta_free(meta);
 		return;
 	}
+	preset_meta_free(meta);
 
 	g_context->layers_preview_dirty = true;
 	g_context->layer_filter         = 0;
@@ -1798,13 +1806,16 @@ void import_arm_run_material(char *path) {
 		project = armpack_decode(b);
 		blob    = project;
 	}
+	preset_meta_t *meta = preset_meta_read(b);
 	import_arm_close_blob(path, b, mapped);
 
 	if (project->version == NULL) {
 		armpack_free(blob);
+		preset_meta_free(meta);
 		return;
 	}
-	import_arm_run_material_from_project(project, path);
+	import_arm_run_material_from_project(project, path, meta);
+	preset_meta_free(meta);
 	armpack_free(blob);
 }
 

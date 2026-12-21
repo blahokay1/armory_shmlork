@@ -433,6 +433,7 @@ preset_meta_t         *preset_meta_decode(char *json);
 preset_meta_t         *preset_meta_read(buffer_t *b);
 preset_meta_t         *preset_meta_read_file(char *path);
 void                   preset_meta_scan(preset_meta_t *meta, ui_node_canvas_t *canvas);
+void                   preset_resolve_layer_refs(preset_meta_t *meta, ui_node_canvas_t_array_t *canvases);
 char                  *preset_shelf_path(void);
 bool                   preset_is_shelf_path(char *path);
 void                   preset_shelf_ensure(void);
