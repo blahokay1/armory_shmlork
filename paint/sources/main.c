@@ -119,6 +119,7 @@
 #include "nodes_mesh/mesh_displace_node.c"
 #include "nodes_mesh/mesh_fire_node.c"
 #include "nodes_mesh/mesh_fluid_node.c"
+#include "nodes_mesh/mesh_force_node.c"
 #include "nodes_mesh/mesh_fracture_node.c"
 #include "nodes_mesh/mesh_group_node.c"
 #include "nodes_mesh/mesh_hair_node.c"
@@ -479,7 +480,6 @@ void _kickstart() {
 #ifdef WITH_PLUGINS
 	plugins_init();
 #endif
-	ops_skin_init();
 
 	base_init();
 
