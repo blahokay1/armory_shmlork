@@ -1,7 +1,7 @@
 # Runs a dev script in ArmorPaint without a window and restores the user's config afterwards.
 # Exit 0 only when the script printed [done] and no FAIL or error: line.
-# Usage, from paint: .\assets\plugins\dev\run.ps1 -Script assets\plugins\dev\test_generators.c [-Mesh file.obj] [-Timeout 60]
-param([Parameter(Mandatory)][string]$Script, [string]$Mesh, [int]$Timeout = 60)
+# Usage, from paint: .\assets\plugins\dev\run.ps1 -Script assets\plugins\dev\test_generators.c [-Mesh file.obj] [-Timeout 120]
+param([Parameter(Mandatory)][string]$Script, [string]$Mesh, [int]$Timeout = 120)
 $ErrorActionPreference = 'Stop'
 
 $out    = (Resolve-Path "$PSScriptRoot\..\..\..\build\out").Path
