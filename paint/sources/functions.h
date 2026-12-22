@@ -724,6 +724,13 @@ void                   script_material_set_text(ui_node_t *node, i32 button, cha
 void                   script_material_add_input(ui_node_t *node, char *type, char *name);
 void                   script_material_add_output(ui_node_t *node, char *type, char *name);
 void                   script_material_update(void);
+i32                    script_material_group_create(char *name);
+ui_node_t             *script_material_group_create_node_at(char *group, char *type, f32 x, f32 y);
+ui_node_t             *script_material_group_get_node(char *group, char *type);
+void                   script_material_group_connect(char *group, ui_node_t *from, i32 from_socket, ui_node_t *to, i32 to_socket);
+void                   script_material_group_add_input(char *group, char *type, char *name, f32 min, f32 max, f32 value);
+void                   script_material_group_add_output(char *group, char *type, char *name);
+ui_node_t             *script_material_create_group_node_at(char *group, f32 x, f32 y);
 void                   script_show_envmap(bool b);
 void                   script_set_tools(i32 tools);
 char                  *script_get_stage();
@@ -1602,6 +1609,7 @@ void              nodes_material_new_group_button(i32 node_id);
 void              nodes_material_group_input_button(i32 node_id);
 void              nodes_material_group_output_button(i32 node_id);
 void              nodes_material_sync_sockets(ui_node_t *node);
+ui_node_canvas_t *nodes_material_group_canvas(char *name);
 i32               nodes_material_get_socket_color(char *type);
 ui_node_socket_t *nodes_material_create_socket(ui_nodes_t *nodes, ui_node_t *node, char *name, char *type, ui_node_canvas_t *canvas, f32 min, f32 max,
                                                void *default_value);

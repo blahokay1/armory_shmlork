@@ -643,6 +643,13 @@ X6(script_material_set_vector, "v(p:ui_node_t node,i is_input,i socket,f x,f y,f
 X3(script_material_set_button, "v(p:ui_node_t node,i button,f value)", v, p, i, f)
 X3(script_material_set_text, "v(p:ui_node_t node,i button,p:char text)", v, p, i, p)
 X0(script_material_update, "v()", v)
+X1(script_material_group_create, "i(p:char name)", i, p)
+X4(script_material_group_create_node_at, "p:ui_node_t(p:char group,p:char type,f x,f y)", p, p, p, f, f)
+X2(script_material_group_get_node, "p:ui_node_t(p:char group,p:char type)", p, p, p)
+X5(script_material_group_connect, "v(p:char group,p:ui_node_t from,i from_socket,p:ui_node_t to,i to_socket)", v, p, p, i, p, i)
+X6(script_material_group_add_input, "v(p:char group,p:char type,p:char name,f min,f max,f value)", v, p, p, p, f, f, f)
+X3(script_material_group_add_output, "v(p:char group,p:char type,p:char name)", v, p, p, p)
+X3(script_material_create_group_node_at, "p:ui_node_t(p:char group,f x,f y)", p, p, f, f)
 
 // mesh nodes
 X4(script_mesh_create_node_at, "p:ui_node_t(p:mesh_object_t o,p:char type,f x,f y)", p, p, p, f, f)

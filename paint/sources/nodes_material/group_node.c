@@ -13,6 +13,56 @@ char *group_node_value(ui_node_t *node, ui_node_socket_t *socket) {
 	return parser_material_parse_group(node, socket);
 }
 
+// Empty group with its input and output node
+ui_node_canvas_t *nodes_material_group_canvas(char *name) {
+	ui_node_canvas_t *canvas = calloc(1, sizeof(ui_node_canvas_t));
+	canvas->name             = name;
+	canvas->nodes            = any_array_create_from_raw(
+	    (void *[]){
+	        ui_node_create((ui_node_t){.id      = 0,
+			                           .name    = _tr("Group Input"),
+			                           .type    = "GROUP_INPUT",
+			                           .x       = 50,
+			                           .y       = 200,
+			                           .color   = 0xff448c6d,
+			                           .inputs  = any_array_create_from_raw((void *[]){}, 0),
+			                           .outputs = any_array_create_from_raw((void *[]){}, 0),
+			                           .buttons = any_array_create_from_raw(
+	                                       (void *[]){
+	                                           ui_node_button_create((ui_node_button_t){.name          = "nodes_material_group_input_button",
+											                                            .type          = "CUSTOM",
+											                                            .height        = 1,
+											                                            .output        = -1,
+											                                            .default_value = f32_array_create_x(0.0)}),
+	                                       },
+	                                       1),
+			                           .width = 0,
+			                           .flags = 0}),
+	        ui_node_create((ui_node_t){.id      = 1,
+			                           .name    = _tr("Group Output"),
+			                           .type    = "GROUP_OUTPUT",
+			                           .x       = 450,
+			                           .y       = 200,
+			                           .color   = 0xff448c6d,
+			                           .inputs  = any_array_create_from_raw((void *[]){}, 0),
+			                           .outputs = any_array_create_from_raw((void *[]){}, 0),
+			                           .buttons = any_array_create_from_raw(
+	                                       (void *[]){
+	                                           ui_node_button_create((ui_node_button_t){.name          = "nodes_material_group_output_button",
+											                                            .type          = "CUSTOM",
+											                                            .height        = 1,
+											                                            .output        = -1,
+											                                            .default_value = f32_array_create_x(0.0)}),
+	                                       },
+	                                       1),
+			                           .width = 0,
+			                           .flags = 0}),
+	    },
+	    2);
+	canvas->links    = any_array_create_from_raw((void *[]){}, 0);
+	return canvas;
+}
+
 void nodes_material_new_group_button(i32 node_id) {
 	ui_node_t *node = ui_get_node(ui_nodes_get_canvas(true)->nodes, node_id);
 	if (string_equals(node->name, "New Group")) {
@@ -31,54 +81,10 @@ void nodes_material_new_group_button(i32 node_id) {
 				break;
 			}
 		}
-		ui_node_canvas_t *canvas = calloc(1, sizeof(ui_node_canvas_t));
-		canvas->name             = node->name;
-		canvas->nodes            = any_array_create_from_raw(
-		    (void *[]){
-		        ui_node_create((ui_node_t){.id      = 0,
-				                           .name    = _tr("Group Input"),
-				                           .type    = "GROUP_INPUT",
-				                           .x       = 50,
-				                           .y       = 200,
-				                           .color   = 0xff448c6d,
-				                           .inputs  = any_array_create_from_raw((void *[]){}, 0),
-				                           .outputs = any_array_create_from_raw((void *[]){}, 0),
-				                           .buttons = any_array_create_from_raw(
-		                                       (void *[]){
-		                                           ui_node_button_create((ui_node_button_t){.name          = "nodes_material_group_input_button",
-												                                            .type          = "CUSTOM",
-												                                            .height        = 1,
-												                                            .output        = -1,
-												                                            .default_value = f32_array_create_x(0.0)}),
-		                                       },
-		                                       1),
-				                           .width = 0,
-				                           .flags = 0}),
-		        ui_node_create((ui_node_t){.id      = 1,
-				                           .name    = _tr("Group Output"),
-				                           .type    = "GROUP_OUTPUT",
-				                           .x       = 450,
-				                           .y       = 200,
-				                           .color   = 0xff448c6d,
-				                           .inputs  = any_array_create_from_raw((void *[]){}, 0),
-				                           .outputs = any_array_create_from_raw((void *[]){}, 0),
-				                           .buttons = any_array_create_from_raw(
-		                                       (void *[]){
-		                                           ui_node_button_create((ui_node_button_t){.name          = "nodes_material_group_output_button",
-												                                            .type          = "CUSTOM",
-												                                            .height        = 1,
-												                                            .output        = -1,
-												                                            .default_value = f32_array_create_x(0.0)}),
-		                                       },
-		                                       1),
-				                           .width = 0,
-				                           .flags = 0}),
-		    },
-		    2);
-		canvas->links    = any_array_create_from_raw((void *[]){}, 0);
-		node_group_t *ng = calloc(1, sizeof(node_group_t));
-		ng->canvas       = canvas;
-		ng->nodes        = ui_nodes_create();
+		ui_node_canvas_t *canvas = nodes_material_group_canvas(node->name);
+		node_group_t     *ng     = calloc(1, sizeof(node_group_t));
+		ng->canvas               = canvas;
+		ng->nodes                = ui_nodes_create();
 		any_array_push(g_project->_->material_groups, ng);
 	}
 	node_group_t *group = NULL;

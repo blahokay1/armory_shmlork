@@ -167,6 +167,35 @@ void test_occlusion() {
 	check(at(grab(), 0.30) > 250, "occlusion: strength 0 is open");
 }
 
+// Convex curvature inside a group, its radius is a value of the group
+void test_group() {
+	new_mask_scene();
+	script_material_create("group");
+	check(script_material_group_create("Test Group") == 1, "group: created");
+	check(script_material_group_create("Test Group") == 0, "group: duplicate name refused");
+	check(script_material_group_create_node_at("Test Group", "GROUP_INPUT", 0.0, 0.0) == NULL, "group: second input node refused");
+	script_material_group_add_input("Test Group", "VALUE", "Radius", 0.2, 1.0, 1.0);
+	script_material_group_add_output("Test Group", "VALUE", "Mask");
+	ui_node_t *c = script_material_group_create_node_at("Test Group", "BAKE_CURVATURE", 250.0, 200.0);
+	script_material_set_button(c, 0, 1);
+	script_material_group_connect("Test Group", script_material_group_get_node("Test Group", "GROUP_INPUT"), 0, c, 1);
+	script_material_group_connect("Test Group", c, 0, script_material_group_get_node("Test Group", "GROUP_OUTPUT"), 0);
+	ui_node_t *n = script_material_create_group_node_at("Test Group", 100.0, 100.0);
+	check(n != NULL && n->inputs->length == 1 && n->outputs->length == 1, "group: sockets on the instance");
+	script_material_connect(n, 0, script_material_get_node("OUTPUT_MATERIAL_PBR"), 0);
+	script_material_update();
+	mask            = script_layer_new_mask(white, 2);
+	f32_array_t *r1 = grab();
+	report("group", r1);
+	check(at(r1, 0.25) > 120 && at(r1, 0.27) < 40, "group: renders through the group");
+	script_material_set_float(n, 1, 0, 0.3);
+	script_material_update();
+	script_layer_update(mask);
+	check(max_diff(r1, grab()) > 20, "group: value reaches the bake");
+	script_material_group_add_input("Test Group", "VALUE", "Late", 0.0, 1.0, 0.5);
+	check(n->inputs->length == 2, "group: placed instances get new sockets");
+}
+
 // grooves_plate.obj: a plate hovers over the flat part at .45 to .55
 void test_plate() {
 	new_mask_scene();
@@ -226,15 +255,18 @@ void step_grooves() {
 		test_curvature();
 	}
 	else if (phase == 3) {
-		test_cavity();
+		test_group();
 	}
 	else if (phase == 4) {
+		test_cavity();
+	}
+	else if (phase == 5) {
 		test_mesh_edit(); // Changes the mesh, keep last
 	}
-	else if (phase == 8) {
+	else if (phase == 9) {
 		test_mesh_edit_result();
 	}
-	else if (phase > 8) {
+	else if (phase > 9) {
 		finish();
 		return;
 	}

@@ -1972,6 +1972,105 @@ void script_mesh_group_update(char *group) {
 	script_mesh_redraw();
 }
 
+static node_group_t *script_material_group(char *name) {
+	if (name == NULL || g_project == NULL) {
+		return NULL;
+	}
+	return project_get_material_group_by_name(name);
+}
+
+i32 script_material_group_create(char *name) {
+	if (name == NULL || string_equals(name, "") || g_project == NULL || script_material_group(name) != NULL) {
+		return 0;
+	}
+	nodes_material_init();
+	node_group_t *g = calloc(1, sizeof(node_group_t));
+	g->canvas       = nodes_material_group_canvas(string_copy(name));
+	g->nodes        = ui_nodes_create();
+	any_array_push(g_project->_->material_groups, g);
+	script_mesh_redraw();
+	return 1;
+}
+
+ui_node_t *script_material_group_create_node_at(char *group, char *type, f32 x, f32 y) {
+	node_group_t *g = script_material_group(group);
+	if (g == NULL || type == NULL || starts_with(type, "GROUP") || starts_with(type, "OUTPUT_MATERIAL")) {
+		return NULL;
+	}
+	nodes_material_init();
+	ui_node_t *def = nodes_material_get_node_t(type);
+	if (def == NULL) {
+		return NULL;
+	}
+	ui_node_t *node = ui_nodes_make_node(def, g->nodes, g->canvas);
+	node->x         = x;
+	node->y         = y;
+	any_array_push(g->canvas->nodes, node);
+	script_mesh_redraw();
+	return node;
+}
+
+ui_node_t *script_material_group_get_node(char *group, char *type) {
+	node_group_t *g = script_material_group(group);
+	for (i32 i = 0; g != NULL && type != NULL && i < g->canvas->nodes->length; ++i) {
+		if (string_equals(g->canvas->nodes->buffer[i]->type, type)) {
+			return g->canvas->nodes->buffer[i];
+		}
+	}
+	return NULL;
+}
+
+void script_material_group_connect(char *group, ui_node_t *from, i32 from_socket, ui_node_t *to, i32 to_socket) {
+	node_group_t *g = script_material_group(group);
+	script_mesh_connect_in(g != NULL ? g->canvas : NULL, from, from_socket, to, to_socket);
+}
+
+// Adds a socket to the group and to every placed instance of it
+static void script_material_group_add_socket(char *group, bool is_input, char *type, char *name, f32 min, f32 max, f32 *value) {
+	node_group_t *g    = script_material_group(group);
+	ui_node_t    *node = script_material_group_get_node(group, is_input ? "GROUP_INPUT" : "GROUP_OUTPUT");
+	if (g == NULL || node == NULL || type == NULL) {
+		return;
+	}
+	type                = string_equals(type, "RGBA") ? "RGBA" : string_equals(type, "VECTOR") ? "VECTOR" : "VALUE";
+	name                = name != NULL && name[0] != '\0' ? string_copy(name) : NULL;
+	ui_node_socket_t *s = nodes_material_create_socket(g->nodes, node, name, type, g->canvas, min, max, NULL);
+	if (value != NULL && string_equals(type, "VALUE")) {
+		s->default_value->buffer[0] = *value;
+	}
+	any_array_push(is_input ? node->outputs : node->inputs, s);
+	for (i32 i = 0; i < g_project->_->materials->length; ++i) {
+		nodes_material_sync_group_sockets(g_project->_->materials->buffer[i]->canvas, g->canvas->name, node);
+	}
+	for (i32 i = 0; i < g_project->_->material_groups->length; ++i) {
+		nodes_material_sync_group_sockets(g_project->_->material_groups->buffer[i]->canvas, g->canvas->name, node);
+	}
+	script_mesh_redraw();
+}
+
+void script_material_group_add_input(char *group, char *type, char *name, f32 min, f32 max, f32 value) {
+	script_material_group_add_socket(group, true, type, name, min, max, &value);
+}
+
+void script_material_group_add_output(char *group, char *type, char *name) {
+	script_material_group_add_socket(group, false, type, name, 0.0, 1.0, NULL);
+}
+
+ui_node_t *script_material_create_group_node_at(char *group, f32 x, f32 y) {
+	node_group_t     *g      = script_material_group(group);
+	ui_node_canvas_t *canvas = script_material_canvas();
+	if (g == NULL || canvas == NULL) {
+		return NULL;
+	}
+	nodes_material_init();
+	ui_node_t *node = ui_nodes_make_group_node_from(nodes_material_group->buffer[0], g->canvas, g_context->material->nodes, canvas);
+	node->x         = x;
+	node->y         = y;
+	any_array_push(canvas->nodes, node);
+	script_mesh_redraw();
+	return node;
+}
+
 void script_material_update(void) {
 	if (g_context == NULL || g_context->material == NULL) {
 		return;
