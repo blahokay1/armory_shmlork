@@ -1,6 +1,7 @@
 // Writes the generator presets to paint/assets/materials, from paint:
 // .\assets\plugins\dev\run.ps1 -Script assets\plugins\dev\make_generators.c
-// Then rebuild to package them. Each preset is one group wired to Base Color, so the Materials tab shows its values.
+// Then rebuild to package them. A generator is one group wired to Base Color. A complete material places two of the
+// generator groups and a surface group. The Materials tab shows the values of every group.
 
 char      *dir = "..\\..\\assets\\materials"; // Runs in build/out
 char      *group;
@@ -155,11 +156,126 @@ void ao_grunge() {
 	end(math(MULTIPLY, 0, grime, 0, 0.0, spots, 0, 0.0, 1520.0, 200.0), "ao_grunge.arm", "generator,dirt,ao,grunge");
 }
 
+// Complete materials: a base surface, worn along the edges, dirt on top
+
+// a + (b - a) * t, all of them sockets
+ui_node_t *blend(ui_node_t *a, int a_socket, ui_node_t *b, int b_socket, int t_socket, float x, float y) {
+	ui_node_t *d = math(SUBTRACT, 0, b, b_socket, 0.0, a, a_socket, 0.0, x, y);
+	ui_node_t *m = math(MULTIPLY, 0, d, 0, 0.0, in, t_socket, 0.0, x + 180.0, y);
+	return math(ADD, 0, m, 0, 0.0, a, a_socket, 0.0, x + 360.0, y);
+}
+
+ui_node_t *blend_color(ui_node_t *a, int a_socket, int b_socket, int t_socket, float x, float y) {
+	ui_node_t *n = script_material_group_create_node_at(group, "MIX_RGB", x, y);
+	link(in, t_socket, n, 0);
+	link(a, a_socket, n, 1);
+	link(in, b_socket, n, 2);
+	return n;
+}
+
+char *base_name;
+char *worn_name;
+char *dirt_name;
+int   colors;
+
+void surface_begin(char *material, char *surface, char *base, char *worn, char *dirt) {
+	base_name = base;
+	worn_name = worn;
+	dirt_name = dirt;
+	colors    = 0;
+	group     = surface;
+	script_material_create(material);
+	script_material_group_create(surface);
+	in  = script_material_group_get_node(surface, "GROUP_INPUT");
+	out = script_material_group_get_node(surface, "GROUP_OUTPUT");
+	script_material_group_add_output(surface, "RGBA", "Color");
+	script_material_group_add_output(surface, "VALUE", "Roughness");
+	script_material_group_add_output(surface, "VALUE", "Metallic");
+	value(string("%s Mask", worn), 0.0, 1.0, 0.0);
+	value(string("%s Mask", dirt), 0.0, 1.0, 0.0);
+}
+
+// Base, worn and dirt in this order
+void surface_color(float r, float g, float b) {
+	char *name = colors == 0 ? base_name : colors == 1 ? worn_name : dirt_name;
+	script_material_group_add_input(group, "RGBA", string("%s Color", name), 0.0, 1.0, 0.0);
+	script_material_set_color(in, 0, 2 + colors, r, g, b, 1.0);
+	colors += 1;
+}
+
+void surface_roughness(float base, float worn, float dirt) {
+	value(string("%s Roughness", base_name), 0.0, 1.0, base);
+	value(string("%s Roughness", worn_name), 0.0, 1.0, worn);
+	value(string("%s Roughness", dirt_name), 0.0, 1.0, dirt);
+}
+
+// The dirt is never metal
+void surface_end(char *worn_generator, char *dirt_generator, float base_metal, float worn_metal, char *file, char *tags) {
+	ui_node_t *c = blend_color(in, 2, 3, 0, 300.0, 0.0);
+	link(blend_color(c, 0, 4, 1, 500.0, 0.0), 0, out, 0);
+	ui_node_t *r = blend(in, 5, in, 6, 0, 300.0, 250.0);
+	link(blend(r, 0, in, 7, 1, 860.0, 250.0), 0, out, 1);
+	ui_node_t *m     = math(MULTIPLY, 0, in, 0, 0.0, NULL, 0, worn_metal - base_metal, 300.0, 500.0);
+	ui_node_t *metal = math(ADD, 0, m, 0, 0.0, NULL, 0, base_metal, 480.0, 500.0);
+	ui_node_t *clean = math(SUBTRACT, 0, NULL, 0, 1.0, in, 1, 0.0, 480.0, 700.0);
+	link(math(MULTIPLY, 1, metal, 0, 0.0, clean, 0, 0.0, 660.0, 500.0), 0, out, 2);
+	out->x = 1500.0;
+
+	ui_node_t *w = script_material_create_group_node_at(worn_generator, 0.0, 0.0);
+	ui_node_t *d = script_material_create_group_node_at(dirt_generator, 0.0, 300.0);
+	ui_node_t *s = script_material_create_group_node_at(group, 250.0, 600.0);
+	ui_node_t *o = script_material_get_node("OUTPUT_MATERIAL_PBR");
+	o->x         = 500.0;
+	o->y         = 300.0;
+	script_material_connect(w, 0, s, 0);
+	script_material_connect(d, 0, s, 1);
+	script_material_connect(s, 0, o, 0); // Base Color
+	script_material_connect(s, 1, o, 3); // Roughness
+	script_material_connect(s, 2, o, 4); // Metallic
+	script_material_update();
+	if (script_export_preset(string("%s\\%s", dir, file), "layer", tags)) {
+		printf("  ok   %s", file);
+	}
+	else {
+		printf("  FAIL %s", file);
+	}
+}
+
+void worn_painted_metal() {
+	surface_begin("Worn Painted Metal", "Painted Metal", "Paint", "Metal", "Dirt");
+	surface_color(0.10, 0.22, 0.35);
+	surface_color(0.56, 0.55, 0.53);
+	surface_color(0.06, 0.045, 0.03);
+	surface_roughness(0.45, 0.30, 0.90);
+	surface_end("Edge Wear", "Cavity Dirt", 0.0, 1.0, "worn_painted_metal.arm", "material,metal,paint,worn");
+}
+
+void aged_bronze() {
+	surface_begin("Aged Bronze", "Bronze", "Bronze", "Polished", "Patina");
+	surface_color(0.42, 0.26, 0.10);
+	surface_color(0.72, 0.48, 0.22);
+	surface_color(0.13, 0.36, 0.29);
+	surface_roughness(0.45, 0.20, 0.85);
+	surface_end("Curvature Wear", "Cavity Dirt", 1.0, 1.0, "aged_bronze.arm", "material,metal,bronze,aged");
+}
+
+void grimy_plastic() {
+	surface_begin("Grimy Plastic", "Plastic", "Plastic", "Rubbed", "Grime");
+	surface_color(0.55, 0.08, 0.05);
+	surface_color(0.70, 0.22, 0.17);
+	surface_color(0.07, 0.06, 0.05);
+	surface_roughness(0.40, 0.25, 0.90);
+	surface_end("Curvature Wear", "AO Grunge", 0.0, 0.0, "grimy_plastic.arm", "material,plastic,grime,worn");
+}
+
 void main() {
 	iron_create_directory(dir);
 	curvature_wear();
 	edge_wear();
 	cavity_dirt();
 	ao_grunge();
+	worn_painted_metal(); // These place the groups of the generators above
+	aged_bronze();
+	grimy_plastic();
 	printf("[done]");
 }

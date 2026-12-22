@@ -13,6 +13,7 @@ int grid_h = 48;
 
 slot_material_t *graph;
 ui_node_t       *link;
+slot_layer_t    *fill;
 
 void check(int ok, char *name) {
 	checks += 1;
@@ -157,6 +158,64 @@ void test_add_values() {
 	}
 }
 
+ui_node_t *group_node(char *name) {
+	context_t        *c      = script_get_context();
+	slot_material_t  *m      = c->material;
+	ui_node_canvas_t *canvas = m->canvas;
+	any_array_t      *nodes  = canvas->nodes;
+	for (int i = 0; i < nodes->length; ++i) {
+		ui_node_t *n = nodes->buffer[i];
+		if (string_equals(n->type, "GROUP") && string_equals(n->name, name)) {
+			return n;
+		}
+	}
+	return NULL;
+}
+
+int near(float a, float b, float range) {
+	return a > b - range && a < b + range;
+}
+
+// Gray colors instead of the real ones, the export is read from the red channel only
+void test_material(char *name, char *surface, float sheltered) {
+	ui_node_t *s = group_node(surface);
+	check(s != NULL && s->inputs->length == 8 && s->outputs->length == 3, string("%s: surface group", name));
+	if (s == NULL) {
+		return;
+	}
+	script_material_set_color(s, 1, 2, 0.5, 0.5, 0.5, 1.0);
+	script_material_set_color(s, 1, 3, 1.0, 1.0, 1.0, 1.0);
+	script_material_set_color(s, 1, 4, 0.0, 0.0, 0.0, 1.0);
+	script_material_update();
+	fill           = script_layer_new_fill();
+	f32_array_t *r = grab();
+	report(name, r);
+	check(near(at(r, 0.50), 128, 8), string("%s: flat shows the base", name));
+	check(at(r, 0.25) > at(r, 0.50) + 15, string("%s: edges show the worn surface", name));
+	check(at(r, sheltered) < at(r, 0.50) - 15, string("%s: sheltered parts show the dirt", name));
+}
+
+f32_array_t *surface_output(char *surface, int socket) {
+	script_material_connect(group_node(surface), socket, script_material_get_node("OUTPUT_MATERIAL_PBR"), 0);
+	script_material_update();
+	script_layer_update(fill);
+	return grab();
+}
+
+void test_painted_metal() {
+	test_material("painted metal", "Painted Metal", 0.27);
+	if (group_node("Painted Metal") == NULL) {
+		return;
+	}
+	f32_array_t *m = surface_output("Painted Metal", 2);
+	report("metallic", m);
+	check(at(m, 0.50) < 6 && at(m, 0.25) > at(m, 0.50) + 15, "painted metal: only bare edges are metal");
+	f32_array_t *r = surface_output("Painted Metal", 1);
+	report("roughness", r);
+	check(near(at(r, 0.50), 115, 8) && at(r, 0.27) > at(r, 0.50) + 15, "painted metal: dirt is rough");
+	check(script_material_group_get_node("Cavity Dirt.001", "GROUP_INPUT") == NULL, "painted metal: shares the generators");
+}
+
 int size(char *file) {
 	buffer_t *b = script_load_blob(file);
 	return b != NULL ? b->length : -1;
@@ -182,6 +241,10 @@ void test_shelf() {
 	iron_create_directory("test_out\\shelf_old\\materials");
 	script_preset_shelf_deliver("test_out\\shelf_old\\materials");
 	check(!iron_file_exists("test_out\\shelf_old\\materials\\Edge Wear.arm"), "shelf: older shelf gets no old presets back");
+	check(!iron_file_exists("test_out\\shelf_old\\materials\\AO Grunge.arm"), "shelf: older shelf gets none of the first four");
+	check(iron_file_exists("test_out\\shelf_old\\materials\\Worn Painted Metal.arm") && iron_file_exists("test_out\\shelf_old\\materials\\Aged Bronze.arm") &&
+	          iron_file_exists("test_out\\shelf_old\\materials\\Grimy Plastic.arm"),
+	      "shelf: older shelf gets the materials");
 	check(iron_file_exists("test_out\\shelf_old\\presets_delivered.txt"), "shelf: older shelf is recorded");
 
 	iron_create_directory("test_out\\shelf_own");
@@ -219,8 +282,21 @@ void step() {
 	else if (phase == 12) {
 		test_reuse_edited();
 		test_shelf();
+		import_preset("cavity_dirt.arm");
+		import_preset("worn_painted_metal.arm");
 	}
-	else if (phase > 12) {
+	else if (phase == 15) {
+		test_painted_metal();
+		import_preset("aged_bronze.arm");
+	}
+	else if (phase == 18) {
+		test_material("aged bronze", "Bronze", 0.27);
+		import_preset("grimy_plastic.arm");
+	}
+	else if (phase == 21) {
+		test_material("grimy plastic", "Plastic", 0.30);
+	}
+	else if (phase > 21) {
 		printf("%d checks, %d failures", checks, failures);
 		printf("[done]");
 		return;

@@ -310,6 +310,9 @@ static char *preset_bundled[][2] = {
     {"edge_wear.arm", "Edge Wear.arm"},
     {"cavity_dirt.arm", "Cavity Dirt.arm"},
     {"ao_grunge.arm", "AO Grunge.arm"},
+    {"worn_painted_metal.arm", "Worn Painted Metal.arm"},
+    {"aged_bronze.arm", "Aged Bronze.arm"},
+    {"grimy_plastic.arm", "Grimy Plastic.arm"},
 };
 
 // The first ones, shelves made before there was a record have or had them
