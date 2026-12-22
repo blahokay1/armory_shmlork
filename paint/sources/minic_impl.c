@@ -2099,6 +2099,12 @@ ui_node_t *script_material_create_group_node_at(char *group, f32 x, f32 y) {
 	return node;
 }
 
+void script_preset_shelf_deliver(char *shelf) {
+	if (shelf != NULL) {
+		preset_shelf_deliver(shelf);
+	}
+}
+
 // Same as dropping the preset on the node editor
 ui_node_t *script_material_add_preset(char *path) {
 	if (path == NULL || !iron_file_exists(path) || script_material_canvas() == NULL) {

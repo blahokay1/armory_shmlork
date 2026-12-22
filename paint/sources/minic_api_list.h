@@ -650,6 +650,7 @@ X4(script_material_group_create_node_at, "p:ui_node_t(p:char group,p:char type,f
 X2(script_material_group_get_node, "p:ui_node_t(p:char group,p:char type)", p, p, p)
 X5(script_material_group_connect, "v(p:char group,p:ui_node_t from,i from_socket,p:ui_node_t to,i to_socket)", v, p, p, i, p, i)
 X6(script_material_group_add_input, "v(p:char group,p:char type,p:char name,f min,f max,f value)", v, p, p, p, f, f, f)
+X1(script_preset_shelf_deliver, "v(p:char shelf)", v, p)
 X1(script_material_add_preset, "p:ui_node_t(p:char path)", p, p)
 X3(script_material_group_add_output, "v(p:char group,p:char type,p:char name)", v, p, p, p)
 X3(script_material_create_group_node_at, "p:ui_node_t(p:char group,f x,f y)", p, p, f, f)

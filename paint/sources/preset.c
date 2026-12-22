@@ -312,26 +312,80 @@ static char *preset_bundled[][2] = {
     {"ao_grunge.arm", "AO Grunge.arm"},
 };
 
-static void preset_shelf_copy_bundled(char *shelf) {
-	for (i32 i = 0; i < (i32)(sizeof(preset_bundled) / sizeof(preset_bundled[0])); ++i) {
+// The first ones, shelves made before there was a record have or had them
+static i32 preset_bundled_first = 4;
+
+static bool preset_shelf_copy_bundled(char *shelf, i32 i) {
+	char *path  = string("%s%s%s", shelf, PATH_SEP, preset_bundled[i][1]);
+	bool  saved = iron_file_exists(path); // Never replace a file of the user
+	if (!saved) {
 		char     *file = string("materials/%s", preset_bundled[i][0]);
 		buffer_t *b    = data_get_blob(file); // Release builds embed the data files
 		if (b != NULL) {
-			char *path = string("%s%s%s", shelf, PATH_SEP, preset_bundled[i][1]);
-			iron_file_save_bytes(path, b, 0);
-			free(path);
+			saved = iron_file_save_bytes(path, b, 0);
 			data_delete_blob(file);
 		}
 		free(file);
 	}
+	free(path);
+	return saved;
+}
+
+static bool preset_shelf_is_recorded(char *record, char *name) {
+	i32 length = string_length(name);
+	for (char *line = record; line != NULL && *line != '\0'; line = strchr(line, '\n') != NULL ? strchr(line, '\n') + 1 : NULL) {
+		if (starts_with(line, name) && (line[length] == '\r' || line[length] == '\n' || line[length] == '\0')) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Copies the bundled presets this shelf never got, each one once so that deleted presets stay deleted.
+// The record of the copied ones is kept next to the shelf folder.
+void preset_shelf_deliver(char *shelf) {
+	char *record_path = string("%spresets_delivered.txt", path_base_dir(shelf));
+	char *record      = NULL;
+	bool  exists      = iron_is_directory(shelf);
+	if (!exists) {
+		iron_create_directory(shelf);
+	}
+	else if (iron_file_exists(record_path)) {
+		buffer_t *b = iron_load_blob(record_path);
+		if (b != NULL) {
+			record = calloc(1, b->length + 1);
+			memcpy(record, b->buffer, b->length);
+			iron_delete_blob(b);
+		}
+	}
+
+	char *res     = string_copy("");
+	bool  changed = !exists || record == NULL;
+	for (i32 i = 0; i < (i32)(sizeof(preset_bundled) / sizeof(preset_bundled[0])); ++i) {
+		char *name      = preset_bundled[i][0];
+		bool  delivered = record != NULL ? preset_shelf_is_recorded(record, name) : exists && i < preset_bundled_first;
+		if (!delivered) {
+			delivered = preset_shelf_copy_bundled(shelf, i);
+			changed |= delivered;
+		}
+		if (delivered) {
+			char *next = string("%s%s\n", res, name);
+			free(res);
+			res = next;
+		}
+	}
+	if (changed) {
+		buffer_t b = {.buffer = (u8 *)res, .length = string_length(res)};
+		iron_file_save_bytes(record_path, &b, 0);
+	}
+	free(res);
+	free(record);
+	free(record_path);
 }
 
 void preset_shelf_ensure(void) {
 	char *path = preset_shelf_path();
-	if (!iron_is_directory(path)) {
-		iron_create_directory(path);
-		preset_shelf_copy_bundled(path); // Once, so deleted presets stay deleted
-	}
+	preset_shelf_deliver(path);
 	free(path);
 }
 

@@ -157,6 +157,47 @@ void test_add_values() {
 	}
 }
 
+int size(char *file) {
+	buffer_t *b = script_load_blob(file);
+	return b != NULL ? b->length : -1;
+}
+
+void write_text(char *file, char *text) {
+	iron_file_save_bytes(file, sys_string_to_buffer(text), string_length(text));
+}
+
+// Shelves in test_out, never the one of the user
+void test_shelf() {
+	iron_create_directory("test_out\\shelf_new");
+	char *edge   = "test_out\\shelf_new\\materials\\Edge Wear.arm";
+	char *cavity = "test_out\\shelf_new\\materials\\Cavity Dirt.arm";
+	script_preset_shelf_deliver("test_out\\shelf_new\\materials");
+	check(iron_file_exists(edge) && iron_file_exists(cavity), "shelf: new shelf is filled");
+	check(size(edge) == size("..\\..\\assets\\materials\\edge_wear.arm"), "shelf: files are complete");
+	iron_delete_file(edge);
+	script_preset_shelf_deliver("test_out\\shelf_new\\materials");
+	check(!iron_file_exists(edge), "shelf: deleted preset stays deleted");
+
+	iron_create_directory("test_out\\shelf_old");
+	iron_create_directory("test_out\\shelf_old\\materials");
+	script_preset_shelf_deliver("test_out\\shelf_old\\materials");
+	check(!iron_file_exists("test_out\\shelf_old\\materials\\Edge Wear.arm"), "shelf: older shelf gets no old presets back");
+	check(iron_file_exists("test_out\\shelf_old\\presets_delivered.txt"), "shelf: older shelf is recorded");
+
+	iron_create_directory("test_out\\shelf_own");
+	iron_create_directory("test_out\\shelf_own\\materials");
+	char *own = "test_out\\shelf_own\\materials\\Cavity Dirt.arm";
+	write_text("test_out\\shelf_own\\presets_delivered.txt", "edge_wear.arm\r\ncurvature_wear.arm\r\n");
+	write_text(own, "x");
+	script_preset_shelf_deliver("test_out\\shelf_own\\materials");
+	check(size(own) == 1, "shelf: the user's own file is kept");
+	check(iron_file_exists("test_out\\shelf_own\\materials\\AO Grunge.arm"), "shelf: new preset is delivered");
+	check(!iron_file_exists("test_out\\shelf_own\\materials\\Edge Wear.arm"), "shelf: recorded preset is not");
+	iron_delete_file(own);
+	script_preset_shelf_deliver("test_out\\shelf_own\\materials");
+	check(!iron_file_exists(own), "shelf: a skipped preset does not come later");
+}
+
 void step() {
 	phase += 1;
 	if (phase == 1) {
@@ -177,6 +218,7 @@ void step() {
 	}
 	else if (phase == 12) {
 		test_reuse_edited();
+		test_shelf();
 	}
 	else if (phase > 12) {
 		printf("%d checks, %d failures", checks, failures);
