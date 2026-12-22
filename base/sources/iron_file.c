@@ -498,7 +498,8 @@ void iron_delete_file(char *path) {
 #endif
 }
 
-void iron_file_save_bytes(char *path, buffer_t *bytes, u64 length) {
+// False when the file could not be opened or written completely
+bool iron_file_save_bytes(char *path, buffer_t *bytes, u64 length) {
 	u64 byte_length = length > 0 ? length : (u64)bytes->length;
 	if (byte_length > (u64)bytes->length) {
 		byte_length = (u64)bytes->length;
@@ -511,7 +512,7 @@ void iron_file_save_bytes(char *path, buffer_t *bytes, u64 length) {
 	FILE *file = fopen(path, "wb");
 #endif
 	if (file == NULL) {
-		return;
+		return false;
 	}
 	size_t written = 0;
 	while (written < (size_t)byte_length) {
@@ -523,7 +524,7 @@ void iron_file_save_bytes(char *path, buffer_t *bytes, u64 length) {
 		}
 		written += n;
 	}
-	fclose(file);
+	return fclose(file) == 0 && written == (size_t)byte_length;
 }
 
 typedef struct _callback_data {

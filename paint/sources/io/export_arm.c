@@ -690,7 +690,7 @@ void export_arm_run_material(char *path) {
 }
 
 // preset_meta is borrowed for the call (it may be NULL) and is not stored
-void export_arm_run_material_with_meta(char *path, char *preset_meta) {
+bool export_arm_run_material_with_meta(char *path, char *preset_meta) {
 	if (!ends_with(path, ".arm")) {
 		path = string("%s.arm", path);
 	}
@@ -762,9 +762,10 @@ void export_arm_run_material_with_meta(char *path, char *preset_meta) {
 	}
 
 	buffer_t *buffer = ops_encode_project(raw, preset_meta);
-	iron_file_save_bytes(path, buffer, buffer->length + 1);
+	bool      saved  = iron_file_save_bytes(path, buffer, buffer->length + 1);
 	array_free(buffer);
 	free(buffer);
+	return saved;
 }
 
 void export_arm_run_brush(char *path) {

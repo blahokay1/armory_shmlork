@@ -1663,6 +1663,16 @@ void import_arm_run_project(char *path) {
 		}
 	}
 
+	// Before the material previews, occlusion bakes from the placed objects
+	if (g_project->mesh_parents != NULL) {
+		for (i32 i = 0; i < g_project->_->paint_objects->length && i < g_project->mesh_parents->length; ++i) {
+			i32       parent_index = g_project->mesh_parents->buffer[i];
+			object_t *parent       = parent_index >= 0 ? g_project->_->paint_objects->buffer[parent_index]->base : NULL;
+			object_set_parent(g_project->_->paint_objects->buffer[i]->base, parent);
+		}
+		transform_build_matrix(_scene_root->transform);
+	}
+
 	bool make_previews = !base_player;
 
 	for (i32 i = 0; i < g_project->_->materials->length; ++i) {
@@ -1736,15 +1746,6 @@ void import_arm_run_project(char *path) {
 		}
 		shader_compile_batch_end();
 		free(mat_cache);
-	}
-
-	if (g_project->mesh_parents != NULL) {
-		for (i32 i = 0; i < g_project->_->paint_objects->length && i < g_project->mesh_parents->length; ++i) {
-			i32       parent_index = g_project->mesh_parents->buffer[i];
-			object_t *parent       = parent_index >= 0 ? g_project->_->paint_objects->buffer[parent_index]->base : NULL;
-			object_set_parent(g_project->_->paint_objects->buffer[i]->base, parent);
-		}
-		transform_build_matrix(_scene_root->transform);
 	}
 
 	if (g_project->mesh_physics_shapes != NULL) {

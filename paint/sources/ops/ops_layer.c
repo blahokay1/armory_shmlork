@@ -599,14 +599,18 @@ void layers_update_all_fill_layers() {
 }
 
 static bool layers_mesh_changed_pending = false;
+static bool layers_mesh_changed_shape   = false; // Triangles changed, not only the placement of objects
 
 static void layers_mesh_changed_on_next_frame(void *_) {
-	if (g_ui->input_down || bake_texture_node_baking) { // Still dragging, or fills are blocked
+	// Still dragging, playing, or fills are blocked
+	if (g_ui->input_down || tab_timeline_playing || bake_texture_node_baking) {
 		sys_notify_on_next_frame(&layers_mesh_changed_on_next_frame, NULL);
 		return;
 	}
 	layers_mesh_changed_pending = false;
 	layers_mesh_changed_filling = true;
+	bool shape                  = layers_mesh_changed_shape;
+	layers_mesh_changed_shape   = false;
 	slot_material_t *_material  = g_context->material;
 	tool_type_t      _tool      = g_context->tool;
 	bool             any_baked  = false;
@@ -616,7 +620,7 @@ static void layers_mesh_changed_on_next_frame(void *_) {
 		for (i32 j = 0; j < g_project->_->layers->length; ++j) {
 			used = used || g_project->_->layers->buffer[j]->fill_material == m;
 		}
-		if (!used || !make_material_has_mesh_bake(m)) {
+		if (!used || !make_material_has_mesh_bake(m, shape)) {
 			continue;
 		}
 		any_baked           = true;
@@ -628,7 +632,7 @@ static void layers_mesh_changed_on_next_frame(void *_) {
 	}
 	g_context->material         = _material;
 	layers_mesh_changed_filling = false;
-	if (any_baked || make_material_has_mesh_bake(_material)) { // Brushes paint with the selected material
+	if (any_baked || make_material_has_mesh_bake(_material, shape)) { // Brushes paint with the selected material
 		make_material_parse_paint_material(true);
 	}
 }
@@ -637,7 +641,13 @@ static void layers_mesh_changed_on_next_frame(void *_) {
 // mesh and refills their layers and masks, once however many edits ran before the next frame.
 void layers_mesh_changed(void) {
 	mesh_bake_revision++;
-	if (layers_mesh_changed_pending || layers_mesh_changed_muted || tab_timeline_playing) {
+	layers_mesh_changed_shape = layers_mesh_changed_shape || !layers_mesh_changed_muted;
+	layers_objects_moved();
+}
+
+// Call after objects moved, only occlusion depends on their placement
+void layers_objects_moved(void) {
+	if (layers_mesh_changed_pending || layers_mesh_changed_muted) {
 		return;
 	}
 	layers_mesh_changed_pending = true;

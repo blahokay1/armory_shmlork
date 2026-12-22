@@ -8,6 +8,7 @@ typedef struct make_curvature_mesh {
 	f32 *n;     // Per corner normal
 	f32 *uv;    // Per corner uv
 	f32  diag;  // Bounding box diagonal
+	f32  uv_scale; // World length per uv unit
 	u64  key;
 } make_curvature_mesh_t;
 
@@ -133,6 +134,18 @@ static void make_curvature_read_mesh(make_curvature_mesh_t *m, bool world) {
 			m->uv[c * 2 + 1] = tex->buffer[vi * 2 + 1] / 32767.0 * scale + tile_y;
 		}
 	}
+	f32 area    = 0.0;
+	f32 area_uv = 0.0;
+	for (i32 i = 0; i < count; ++i) {
+		f32 *P     = m->p + i * 9;
+		f32 *uv    = m->uv + i * 6;
+		f32  e1[3] = {P[3] - P[0], P[4] - P[1], P[5] - P[2]};
+		f32  e2[3] = {P[6] - P[0], P[7] - P[1], P[8] - P[2]};
+		f32  cr[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+		area += sqrtf(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+		area_uv += fabsf((uv[2] - uv[0]) * (uv[5] - uv[1]) - (uv[4] - uv[0]) * (uv[3] - uv[1]));
+	}
+	m->uv_scale = area_uv > 0.0 ? sqrtf(area / area_uv) : 0.0;
 	f32 lo[3] = {1e30, 1e30, 1e30};
 	f32 hi[3] = {-1e30, -1e30, -1e30};
 	for (i32 i = 0; i < count * 3; ++i) {
@@ -703,7 +716,9 @@ void make_curvature_bake(ui_node_t *node, ui_node_canvas_t *group, ui_node_t_arr
 		e.use_axis = true;
 	}
 	// Radius sets the neighbourhood size relative to the model, and how strongly weak curvature is boosted
-	f32                  size    = make_curvature_mesh.diag * 0.0025 * fmaxf(radius, 0.05);
+	// Cells below the size of a texel hold a single sample, they would only take gigabytes of memory
+	f32                  texel   = make_curvature_mesh.uv_scale / sqrtf((f32)res_x * res_y);
+	f32                  size    = fmaxf(make_curvature_mesh.diag * 0.0025 * fmaxf(radius, 0.05), texel);
 	i32                  threads = math_max(1, math_min(iron_hardware_threads(), MAKE_CURVATURE_MAX_THREADS));
 	make_curvature_job_t jobs[MAKE_CURVATURE_MAX_THREADS];
 	u8                  *covered = calloc(math_max(make_curvature_mesh.count, 1), 1);

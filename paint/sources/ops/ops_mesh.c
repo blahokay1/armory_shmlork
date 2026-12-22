@@ -757,6 +757,7 @@ bool ops_mesh_merge_refresh() {
 
 void ops_mesh_transform_changed() {
 	nodes_mesh_request_refresh();
+	layers_objects_moved();
 	if (g_context->merged_object != NULL && !ops_mesh_merge_refresh()) {
 		mesh_object_t_array_t *objects = any_array_create(0);
 		if (ops_mesh_merged_objects != NULL) {

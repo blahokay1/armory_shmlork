@@ -284,15 +284,15 @@ void make_material_delete_node_previews(slot_material_t *m, string_array_t *keep
 	free(keys);
 }
 
-static bool make_material_canvas_has_mesh_bake(ui_node_canvas_t *canvas, i32 depth) {
+static bool make_material_canvas_has_mesh_bake(ui_node_canvas_t *canvas, bool shape, i32 depth) {
 	for (i32 i = 0; i < canvas->nodes->length; ++i) {
 		ui_node_t *node = canvas->nodes->buffer[i];
-		if (string_equals(node->type, "BAKE_CURVATURE") || string_equals(node->type, "BAKE_OCCLUSION")) {
+		if ((shape && string_equals(node->type, "BAKE_CURVATURE")) || string_equals(node->type, "BAKE_OCCLUSION")) {
 			return true;
 		}
 		if (string_equals(node->type, "GROUP") && depth < 16) {
 			node_group_t *g = project_get_material_group_by_name(node->name);
-			if (g != NULL && make_material_canvas_has_mesh_bake(g->canvas, depth + 1)) {
+			if (g != NULL && make_material_canvas_has_mesh_bake(g->canvas, shape, depth + 1)) {
 				return true;
 			}
 		}
@@ -300,9 +300,10 @@ static bool make_material_canvas_has_mesh_bake(ui_node_canvas_t *canvas, i32 dep
 	return false;
 }
 
-// The material samples a texture baked from the mesh, in its canvas or in a group
-bool make_material_has_mesh_bake(slot_material_t *m) {
-	return make_material_canvas_has_mesh_bake(m->canvas, 0);
+// The material samples a texture baked from the mesh, in its canvas or in a group. Without shape only the ones
+// that depend on the placement of objects count.
+bool make_material_has_mesh_bake(slot_material_t *m, bool shape) {
+	return make_material_canvas_has_mesh_bake(m->canvas, shape, 0);
 }
 
 void make_material_bake_node_previews() {

@@ -151,6 +151,7 @@ void project_new(bool reset_layers) {
 		project_cleanup();
 		g_project->_->filepath = "";
 	}
+	mesh_bake_revision++; // The next mesh can get the address of an old one
 	g_project->stages                 = NULL;
 	g_project->_->translucency        = false;
 	project_scripts_trusted           = true;

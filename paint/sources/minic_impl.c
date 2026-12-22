@@ -1109,6 +1109,20 @@ slot_layer_t *script_layer_apply_mask(slot_layer_t *m) {
 	return parent;
 }
 
+// Writes the strokes of a sculpt layer into the meshes and removes the layer
+bool script_layer_apply_sculpt(slot_layer_t *l) {
+	if (!script_layer_valid(l) || l->texpaint_sculpt == NULL) {
+		return false;
+	}
+	gpu_texture_t *current;
+	bool           in_use;
+	script_gpu_begin(&current, &in_use);
+	g_context->layer = l;
+	slot_layer_apply_sculpt(l);
+	script_gpu_end(current, in_use);
+	return true;
+}
+
 bool script_layer_to_fill(slot_layer_t *l) {
 	// Fills with the current material
 	if (!script_layer_valid(l) || slot_layer_is_group(l) || l->fill_material != NULL || l->path_material != NULL || g_context->material == NULL) {

@@ -20,6 +20,7 @@ f32_array_t     *before;
 slot_material_t *first_edge;
 double           started;
 double           first_bake;
+double           idle;
 
 char *project_file = "test_out\\generators.arm";
 
@@ -144,6 +145,18 @@ void build_convex() {
 	script_material_update();
 }
 
+void test_small_radius() {
+	script_material_create("small radius");
+	ui_node_t *n = new_curvature(0);
+	script_material_connect(n, 0, script_material_get_node("OUTPUT_MATERIAL_PBR"), 0);
+	script_material_set_float(n, 1, 1, 0.0);
+	double t = sys_time();
+	script_material_update();
+	t = sys_time() - t;
+	printf("curvature radius 0 %.2f s", t);
+	check(t < 6.0, "curvature: radius 0 does not stall");
+}
+
 void build_cavity() {
 	cavity = script_material_create("cavity");
 	ui_node_t *sub = script_material_create_node("MATH");
@@ -232,11 +245,19 @@ void test_group() {
 	check(max_diff(r1, grab()) > 20, "group: value reaches the bake");
 	script_material_group_add_input("Test Group", "VALUE", "Late", 0.0, 1.0, 0.5);
 	check(n->inputs->length == 2, "group: placed instances get new sockets");
+	ui_node_socket_t *radius = n->inputs->buffer[0];
+	f32_array_t      *v      = radius->default_value;
+	check(v->buffer[0] > 0.29 && v->buffer[0] < 0.31, "group: new sockets keep the values of the others");
 
 	char *bad = "test_out\\bad.arm";
 	check(script_export_preset("test_out\\preset_test.arm", "mask", "generator,test"), "preset: saved");
 	check(!script_export_preset(bad, "nonsense", ""), "preset: unknown target refused");
 	check(!iron_file_exists(bad), "preset: nothing written");
+	void *reader = malloc(256); // An open reader locks the file
+	check(iron_file_reader_open(reader, "test_out\\preset_test.arm", 0), "preset: file locked");
+	check(!script_export_preset("test_out\\preset_test.arm", "mask", "generator,again"), "preset: failed overwrite is reported");
+	iron_file_reader_close(reader);
+	check(script_export_preset("test_out\\preset_test.arm", "mask", "generator,again"), "preset: overwrites once unlocked");
 }
 
 // The imported preset becomes the current material
@@ -356,7 +377,31 @@ void step_plate() {
 		test_plate();
 	}
 	else if (phase == 9) {
-		check(at(grab(), 0.50) > 245, "occlusion: removed object stops casting");
+		before = grab();
+		check(at(before, 0.50) > 245, "occlusion: removed object stops casting");
+		// The first import was scaled by its parent, this one is not and lands beside the first place
+		script_append_mesh_obj("o Late\nv 0.45 -0.05 0\nv 0.55 -0.05 0\nv 0.55 -0.05 1\nv 0.45 -0.05 1\nvt 0 0\nvt 0.001 0\nvt 0.001 0.001\n"
+		                       "vt 0 0.001\nvn 0 -1 0\nf 1/1/1 2/2/1 3/3/1\nf 1/1/1 3/3/1 4/4/1\n");
+	}
+	else if (phase == 14) {
+		f32_array_t *r = grab();
+		check(max_diff(before, r) > 5, "import: mask follows the new object");
+		script_material_update();
+		script_layer_update(mask);
+		check(max_diff(r, grab()) <= 2, "import: same as a forced rebake");
+		object_t *g = script_get_object("Grooves");
+		object_t *p = g->parent;
+		object_t *o = script_get_object("Late");
+		o->transform->scale.x = p->transform->scale.x;
+		o->transform->scale.y = p->transform->scale.y;
+		o->transform->scale.z = p->transform->scale.z;
+		transform_build_matrix(o->transform);
+		script_object_origin_to_geometry(o); // Reports the move
+	}
+	else if (phase == 19) {
+		f32_array_t *r = grab();
+		report("moved plate", r);
+		check(at(r, 0.50) < 128, "move: object casts at its new place");
 		finish();
 		return;
 	}
@@ -450,15 +495,22 @@ void step_grooves() {
 		test_material_tool_result();
 	}
 	else if (phase == 38) {
-		test_feedback();
-	}
-	else if (phase == 48) {
 		started = sys_time();
 	}
+	else if (phase == 68) {
+		idle = sys_time() - started;
+		test_feedback();
+	}
 	else if (phase == 78) {
+		started = sys_time();
+	}
+	else if (phase == 108) {
 		test_feedback_result();
 	}
-	else if (phase > 78) {
+	else if (phase == 109) {
+		test_small_radius();
+	}
+	else if (phase > 109) {
 		finish();
 		return;
 	}
@@ -524,8 +576,8 @@ void test_feedback() {
 
 void test_feedback_result() {
 	double t = sys_time() - started;
-	printf("30 frames at rest %.2f s", t);
-	check(t < 1.5, "feedback: displaced by its own curvature comes to rest");
+	printf("30 frames at rest %.2f s, before %.2f s", t, idle);
+	check(t < idle * 2.0 + 0.5, "feedback: displaced by its own curvature comes to rest");
 }
 
 // Average inside one face of the default cube, u .07 to .26, v .4 to .6
@@ -539,6 +591,35 @@ float face(f32_array_t *r) {
 		}
 	}
 	return s / n;
+}
+
+any_array_t *paint_hierarchy() {
+	context_t     *c  = script_get_context();
+	mesh_object_t *mo = c->paint_object;
+	return ops_mesh_get_hierarchy(mo);
+}
+
+void build_edited_scene() {
+	new_mask_scene();
+	build_cavity();
+	script_material_set(cavity);
+	mask   = script_layer_new_mask(white, 2);
+	before = grab();
+	other  = script_material_create("other");
+}
+
+// The mask changed with the mesh, and forcing a rebake changes nothing more
+void check_edit(char *name) {
+	f32_array_t *after = grab();
+	printf("%s: changed by %.0f", name, max_diff(before, after));
+	check(max_diff(before, after) > 5, string("%s: mask follows the mesh", name));
+	slot_layer_t *l = mask;
+	script_material_set(cavity);
+	script_material_update();
+	script_layer_update(l);
+	before = grab();
+	check(max_diff(after, before) <= 2, string("%s: same as a forced rebake", name));
+	script_material_set(other);
 }
 
 // Default cube, all edges and no creases
@@ -569,6 +650,48 @@ void step_cube() {
 	}
 	else if (phase == 17) {
 		check(average(preset_mask("ao grunge")) < 10, "cube: nothing sheltered");
+		build_edited_scene();
+		script_timeline_resume();
+	}
+	else if (phase == 19) {
+		for (int i = 0; i < 6; ++i) {
+			ops_mesh_smooth(paint_hierarchy());
+		}
+	}
+	else if (phase == 23) {
+		check(max_diff(before, grab()) <= 2, "playback: fills wait while playing");
+		script_timeline_pause();
+	}
+	else if (phase == 28) {
+		check_edit("playback");
+		ops_mesh_uv_unwrap(paint_hierarchy());
+	}
+	else if (phase == 33) {
+		check_edit("unwrap");
+		ops_mesh_subdivide(paint_hierarchy());
+		ops_mesh_subdivide(paint_hierarchy());
+	}
+	else if (phase == 38) {
+		before = grab();
+		script_set_tools(TOOLS_SCULPT);
+	}
+	else if (phase == 41) {
+		context_t *c     = script_get_context();
+		c->brush_sculpt  = SCULPT_TYPE_DRAW;
+		c->brush_radius  = 0.5;
+		c->brush_opacity = 1.0;
+		context_select_tool(TOOL_TYPE_BRUSH);
+		for (int i = 0; i < 8; ++i) {
+			script_paint(0.4 + i * 0.025, 0.5);
+		}
+		script_paint_end();
+		slot_layer_t *l = c->layer;
+		check(l->texpaint_sculpt != NULL, "sculpt: layer to apply");
+		check(script_layer_apply_sculpt(l), "sculpt: applied");
+		script_set_tools(TOOLS_PAINT);
+	}
+	else if (phase == 47) {
+		check_edit("sculpt");
 		finish();
 		return;
 	}

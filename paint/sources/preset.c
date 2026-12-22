@@ -391,10 +391,10 @@ bool preset_export(char *path, i32 target, char *tags) {
 	meta->tags = string_copy(tags != NULL ? tags : "");
 	preset_meta_scan(meta, g_context->material->canvas);
 	char *json = preset_meta_encode(meta);
-	export_arm_run_material_with_meta(path, json);
+	bool saved = export_arm_run_material_with_meta(path, json);
 	free(json);
 	preset_meta_free(meta);
-	return iron_file_exists(path); // The save fails silently
+	return saved;
 }
 
 // PRESET_TARGET_ value of layer, mask or both, -1 when unknown
