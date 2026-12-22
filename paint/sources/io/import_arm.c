@@ -41,7 +41,7 @@ void import_arm_free_decoded(project_t *project, void *blob) {
 	}
 }
 
-static buffer_t *import_arm_open_blob(char *path, bool *mapped) {
+static buffer_t *import_arm_open_blob_unchecked(char *path, bool *mapped) {
 	*mapped = false;
 	if (data_cached_blobs == NULL || any_map_get(data_cached_blobs, path) == NULL) {
 		buffer_t *b = iron_file_map(data_resolve_path(path));
@@ -60,6 +60,19 @@ static void import_arm_close_blob(char *path, buffer_t *b, bool mapped) {
 	else {
 		data_delete_blob(path);
 	}
+}
+
+// NULL when the file is missing or damaged
+static buffer_t *import_arm_open_blob(char *path, bool *mapped) {
+	buffer_t *b = import_arm_open_blob_unchecked(path, mapped);
+	if (b != NULL && !armpack_is_complete(b)) {
+		import_arm_close_blob(path, b, *mapped);
+		b = NULL;
+	}
+	if (b == NULL) {
+		console_error(string("%s %s", tr("Could not read file"), path));
+	}
+	return b;
 }
 
 void import_arm_run_project_on_next_frame(void *_) {
@@ -154,6 +167,10 @@ void import_arm_run_mesh(project_t *raw) {
 project_t *import_arm_decode_project(buffer_t *b, void **out_blob) {
 	if (out_blob != NULL) {
 		*out_blob = NULL;
+	}
+	if (!armpack_is_complete(b)) {
+		console_error(tr("Could not read file"));
+		return NULL;
 	}
 	if (!import_arm_has_version(b)) { // Mesh only
 		scene_t   *scene = armpack_decode(b);
@@ -883,6 +900,12 @@ static bool import_arm_same_sockets(ui_node_socket_t_array_t *a, ui_node_socket_
 	return true;
 }
 
+static bool import_arm_same_text(ui_node_button_t *a, ui_node_button_t *b) {
+	char *ta = a->default_value != NULL && a->default_value->buffer != NULL ? (char *)a->default_value->buffer : "";
+	char *tb = b->default_value != NULL && b->default_value->buffer != NULL ? (char *)b->default_value->buffer : "";
+	return string_equals(ta, tb);
+}
+
 static bool import_arm_same_buttons(ui_node_button_t_array_t *a, ui_node_button_t_array_t *b) {
 	if (a->length != b->length) {
 		return false;
@@ -891,7 +914,8 @@ static bool import_arm_same_buttons(ui_node_button_t_array_t *a, ui_node_button_
 		ui_node_button_t *ba     = a->buffer[i];
 		ui_node_button_t *bb     = b->buffer[i];
 		i32               length = ba->data != NULL ? ba->data->length : 0;
-		if (!string_equals(ba->type, bb->type) || !import_arm_same_values(ba->default_value, bb->default_value) ||
+		bool              text   = string_equals(ba->type, "STRING"); // Its value holds characters
+		if (!string_equals(ba->type, bb->type) || (text ? !import_arm_same_text(ba, bb) : !import_arm_same_values(ba->default_value, bb->default_value)) ||
 		    length != (bb->data != NULL ? bb->data->length : 0) || (length > 0 && memcmp(ba->data->buffer, bb->data->buffer, length) != 0)) {
 			return false;
 		}
@@ -909,16 +933,28 @@ static bool import_arm_has_link(ui_node_canvas_t *canvas, ui_node_link_t *link) 
 	return false;
 }
 
-// Same nodes, values and links. Order and position are ignored, clicking and dragging nodes changes them.
+static bool import_arm_same_base_name(char *a, char *b) {
+	char *base_a;
+	char *base_b;
+	strings_split_number_ext(a, &base_a);
+	base_a = string_copy(base_a);
+	strings_split_number_ext(b, &base_b);
+	bool res = string_equals(base_a, base_b);
+	free(base_a);
+	return res;
+}
+
+// Same nodes, values and links, the name may differ in its number. Order and position are ignored, clicking and dragging nodes changes them.
 // Nodes that point into the project by index are never the same.
 static bool import_arm_same_group(node_group_t_array_t *dest_groups, ui_node_canvas_t *a, ui_node_canvas_t_array_t *src_groups, ui_node_canvas_t *b) {
-	if (a == NULL || b == NULL || !string_equals(a->name, b->name) || a->nodes->length != b->nodes->length || a->links->length != b->links->length) {
+	if (a == NULL || b == NULL || !import_arm_same_base_name(a->name, b->name) || a->nodes->length != b->nodes->length || a->links->length != b->links->length) {
 		return false;
 	}
 	for (i32 i = 0; i < a->nodes->length; ++i) {
 		ui_node_t *na = a->nodes->buffer[i];
 		ui_node_t *nb = ui_get_node(b->nodes, na->id);
-		if (nb == NULL || !string_equals(na->type, nb->type) || !string_equals(na->name, nb->name) || string_equals(na->type, "TEX_IMAGE") ||
+		if (nb == NULL || !string_equals(na->type, nb->type) || (!string_equals(na->type, "GROUP") && !string_equals(na->name, nb->name)) ||
+		    string_equals(na->type, "TEX_IMAGE") ||
 		    string_equals(na->type, "LAYER") || string_equals(na->type, "LAYER_MASK") || string_equals(na->type, "MATERIAL") ||
 		    !import_arm_same_sockets(na->inputs, nb->inputs) || !import_arm_same_sockets(na->outputs, nb->outputs) ||
 		    !import_arm_same_buttons(na->buttons, nb->buttons)) {
@@ -944,21 +980,46 @@ static bool import_arm_same_group(node_group_t_array_t *dest_groups, ui_node_can
 	return true;
 }
 
+// Group of the project that can stand in for an imported one, the same name first
+static node_group_t *import_arm_find_same_group(node_group_t_array_t *dest_groups, ui_node_canvas_t_array_t *src_groups, ui_node_canvas_t *group) {
+	node_group_t *res = NULL;
+	for (i32 i = 0; i < dest_groups->length; ++i) {
+		node_group_t *g    = dest_groups->buffer[i];
+		bool          name = string_equals(g->canvas->name, group->name);
+		if ((!name && (res != NULL || ui_nodes_get_group(src_groups, g->canvas->name) != NULL)) || // Name of another imported group
+		    !import_arm_same_group(dest_groups, g->canvas, src_groups, group)) {
+			continue;
+		}
+		res = g;
+		if (name) {
+			break;
+		}
+	}
+	return res;
+}
+
 static void import_arm_import_groups(project_t *project, ui_node_canvas_t_array_t *used_groups, ui_node_canvas_t_array_t *root_canvases,
                                      node_group_t_array_t *dest_groups, i32_array_t *src_to_dest_asset, i32_array_t *src_to_dest_obj) {
 	if (used_groups == NULL || used_groups->length == 0) {
 		return;
 	}
 	ui_node_canvas_t_array_t *cloned = any_array_create(0);
+	any_array_t *same = any_array_create(0);
 	for (i32 i = 0; i < used_groups->length; ++i) {
-		bool same = false;
-		for (i32 j = 0; src_to_dest_obj == NULL && j < dest_groups->length && !same; ++j) {
-			same = import_arm_same_group(dest_groups, dest_groups->buffer[j]->canvas, used_groups, used_groups->buffer[i]);
-		}
-		if (!same) { // Otherwise the nodes find the group of the project by its name
+		node_group_t *g = src_to_dest_obj == NULL ? import_arm_find_same_group(dest_groups, used_groups, used_groups->buffer[i]) : NULL;
+		any_array_push(same, g);
+		if (g == NULL) {
 			any_array_push(cloned, ops_clone_canvas(used_groups->buffer[i]));
 		}
 	}
+	for (i32 i = 0; i < used_groups->length; ++i) { // Nodes find their group by name
+		node_group_t *g    = same->buffer[i];
+		char         *name = used_groups->buffer[i]->name;
+		if (g != NULL && !string_equals(g->canvas->name, name)) {
+			import_arm_rename_group_canvases(name, g->canvas->name, root_canvases, cloned);
+		}
+	}
+	array_delete(same);
 	for (i32 i = 0; i < cloned->length; ++i) {
 		ui_node_canvas_t *c = cloned->buffer[i];
 		if (import_arm_group_exists_in(dest_groups, c->name)) { // Ensure unique group name
@@ -1312,7 +1373,6 @@ void import_arm_run_project(char *path) {
 	bool      mapped;
 	buffer_t *b = import_arm_open_blob(path, &mapped);
 	if (b == NULL) {
-		console_error(string("Could not open file %s.", path));
 		return;
 	}
 	project_t *project;
@@ -1912,16 +1972,6 @@ void import_arm_run_material(char *path) {
 	armpack_free(blob);
 }
 
-static node_group_t *import_arm_find_same_group(ui_node_canvas_t_array_t *src_groups, ui_node_canvas_t *group) {
-	node_group_t_array_t *dest_groups = g_project->_->material_groups;
-	for (i32 i = 0; i < dest_groups->length; ++i) {
-		if (import_arm_same_group(dest_groups, dest_groups->buffer[i]->canvas, src_groups, group)) {
-			return dest_groups->buffer[i];
-		}
-	}
-	return NULL;
-}
-
 // Group node wired to the material output, the one for Base Color when there are more
 static ui_node_t *import_arm_output_group(ui_node_canvas_t *canvas) {
 	ui_node_t *res    = NULL;
@@ -1958,7 +2008,7 @@ static ui_node_t *import_arm_add_generator_from_project(project_t *project, char
 	// The open groups can be among the groups that are reused
 	bool can_place = true;
 	for (i32 i = 0; i < groups->length; ++i) {
-		node_group_t *same = import_arm_find_same_group(groups, groups->buffer[i]);
+		node_group_t *same = import_arm_find_same_group(g_project->_->material_groups, groups, groups->buffer[i]);
 		can_place &= same == NULL || ui_nodes_can_place_group(same->canvas->name);
 	}
 
@@ -2018,13 +2068,20 @@ ui_node_t *import_arm_add_generator(char *path) {
 		return NULL;
 	}
 	preset_meta_t *meta = preset_meta_read(b);
-	if (meta == NULL) { // The last key of the file, damaged when it is missing
+	if (meta == NULL) {
 		import_arm_close_blob(path, b, mapped);
+		console_toast(tr("Preset could not be read"));
 		return NULL;
 	}
 	project_t *project = armpack_decode(b);
 	import_arm_close_blob(path, b, mapped);
-	ui_node_t *node = project->version != NULL ? import_arm_add_generator_from_project(project, path, meta) : NULL;
+	ui_node_t *node = NULL;
+	if (project->version != NULL) {
+		node = import_arm_add_generator_from_project(project, path, meta);
+	}
+	else {
+		console_toast(tr("Preset could not be read"));
+	}
 	preset_meta_free(meta);
 	armpack_free(project);
 	return node;
@@ -2103,6 +2160,6 @@ void import_arm_run_swatches(char *path, bool replace_existing) {
 }
 
 bool import_arm_has_version(buffer_t *b) {
-	bool has_version = b->buffer[10] == 118; // 'v';
+	bool has_version = b->length > 10 && b->buffer[10] == 118; // 'v';
 	return has_version;
 }

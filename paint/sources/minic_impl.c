@@ -2113,10 +2113,17 @@ ui_node_t *script_material_add_preset(char *path) {
 	gpu_texture_t *current;
 	bool           in_use;
 	script_gpu_begin(&current, &in_use);
-	canvas_type_t type   = ui_nodes_canvas_type;
-	ui_nodes_canvas_type = CANVAS_TYPE_MATERIAL;
-	ui_node_t *node      = ui_nodes_accept_preset_drop(script_resolve_path(path));
-	ui_nodes_canvas_type = type;
+	canvas_type_t         type  = ui_nodes_canvas_type;
+	node_group_t_array_t *stack = ui_nodes_group_stack;
+	if (type != CANVAS_TYPE_MATERIAL) {
+		ui_nodes_canvas_type = CANVAS_TYPE_MATERIAL;
+		ui_nodes_group_stack = any_array_create(0); // The open groups are not material groups
+	}
+	ui_node_t *node = ui_nodes_accept_preset_drop(script_resolve_path(path));
+	if (type != CANVAS_TYPE_MATERIAL) {
+		ui_nodes_canvas_type = type;
+		ui_nodes_group_stack = stack;
+	}
 	script_gpu_end(current, in_use);
 	return node;
 }

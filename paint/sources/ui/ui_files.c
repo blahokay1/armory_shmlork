@@ -417,7 +417,10 @@ char *ui_files_file_browser(char **path, bool drag_files, char *search, bool ref
 					project_t *raw     = NULL;
 					bool       is_blob = false;
 
-					if (import_arm_is_old(buffer)) {
+					if (!armpack_is_complete(buffer)) {
+						// Damaged, listed without a preview
+					}
+					else if (import_arm_is_old(buffer)) {
 						raw = import_arm_from_old(buffer);
 					}
 					else if (import_arm_has_version(buffer)) {

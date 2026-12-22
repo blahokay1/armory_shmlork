@@ -74,6 +74,20 @@ void report(char *name, f32_array_t *r) {
 	       at(r, 0.67), at(r, 0.70));
 }
 
+ui_node_t *group_node(char *name) {
+	context_t        *c      = script_get_context();
+	slot_material_t  *m      = c->material;
+	ui_node_canvas_t *canvas = m->canvas;
+	any_array_t      *nodes  = canvas->nodes;
+	for (int i = 0; i < nodes->length; ++i) {
+		ui_node_t *n = nodes->buffer[i];
+		if (string_equals(n->type, "GROUP") && string_equals(n->name, name)) {
+			return n;
+		}
+	}
+	return NULL;
+}
+
 // The imported preset becomes the current material
 void import_preset(char *file) {
 	script_import_asset(string("..\\..\\assets\\materials\\%s", file), false);
@@ -90,6 +104,48 @@ void test_reuse_edited() {
 	check(script_material_group_get_node("Edge Wear.001", "GROUP_INPUT") != NULL, "import: edited group is kept, a copy is added");
 	check(script_material_group_get_node("Edge Wear", "VALUE") != NULL, "import: edited group is untouched");
 	check(script_material_group_get_node("Edge Wear.001", "VALUE") == NULL, "import: the copy is the original");
+	import_preset("edge_wear.arm");
+}
+
+// A group with a text value, its characters are stored in place of numbers
+void test_reuse_copy() {
+	check(script_material_group_get_node("Edge Wear.002", "GROUP_INPUT") == NULL, "import: the copy is reused too");
+	check(group_node("Edge Wear.001") != NULL, "import: the material uses the copy");
+
+	script_material_create("Text");
+	script_material_group_create("Text Group");
+	script_material_group_add_output("Text Group", "VALUE", "Mask");
+	ui_node_t *t = script_material_group_create_node_at("Text Group", "TEX_TEXT", 0.0, 0.0);
+	check(t != NULL, "import: text node");
+	if (t != NULL) {
+		script_material_set_text(t, 0, "Some words");
+	}
+	ui_node_t *n = script_material_create_group_node_at("Text Group", 0.0, 0.0);
+	script_material_connect(n, 0, script_material_get_node("OUTPUT_MATERIAL_PBR"), 0);
+	script_export_preset("test_out\\text.arm", "mask", "generator,test");
+	script_material_add_preset("test_out\\text.arm");
+	check(script_material_group_get_node("Text Group.001", "GROUP_INPUT") == NULL, "import: group with text is reused");
+	if (t != NULL) {
+		script_material_set_text(t, 0, "Other words");
+	}
+	script_material_add_preset("test_out\\text.arm");
+	check(script_material_group_get_node("Text Group.001", "GROUP_INPUT") != NULL, "import: other text is another group");
+}
+
+// Every import of a cut off file is refused, decoding one would read past its end
+void test_damaged() {
+	context_t       *c = script_get_context();
+	slot_material_t *m = c->material;
+	buffer_t        *b = script_load_blob("..\\..\\assets\\materials\\edge_wear.arm");
+	for (int i = 0; i < 40; ++i) {
+		int length = i < 20 ? i * 37 + 1 : b->length * (i - 19) / 21;
+		iron_file_save_bytes("test_out\\cut.arm", b, length);
+		script_import_asset("test_out\\cut.arm", false);
+		script_material_add_preset("test_out\\cut.arm");
+	}
+	check(c->material == m, "damaged: 40 cut off files are refused");
+	import_preset("edge_wear.arm");
+	check(c->material != m, "damaged: the whole file is imported");
 }
 
 // Files to add: a tagged preset without a group, an ordinary material, a damaged preset, an open group
@@ -156,20 +212,6 @@ void test_add_values() {
 		f32_array_t      *v = s->default_value;
 		check(v->buffer[0] == 0.25, "add: values come from the preset");
 	}
-}
-
-ui_node_t *group_node(char *name) {
-	context_t        *c      = script_get_context();
-	slot_material_t  *m      = c->material;
-	ui_node_canvas_t *canvas = m->canvas;
-	any_array_t      *nodes  = canvas->nodes;
-	for (int i = 0; i < nodes->length; ++i) {
-		ui_node_t *n = nodes->buffer[i];
-		if (string_equals(n->type, "GROUP") && string_equals(n->name, name)) {
-			return n;
-		}
-	}
-	return NULL;
 }
 
 int near(float a, float b, float range) {
@@ -281,22 +323,28 @@ void step() {
 	}
 	else if (phase == 12) {
 		test_reuse_edited();
+	}
+	else if (phase == 14) {
+		test_reuse_copy();
+		test_damaged();
 		test_shelf();
+	}
+	else if (phase == 17) {
 		import_preset("cavity_dirt.arm");
 		import_preset("worn_painted_metal.arm");
 	}
-	else if (phase == 15) {
+	else if (phase == 20) {
 		test_painted_metal();
 		import_preset("aged_bronze.arm");
 	}
-	else if (phase == 18) {
+	else if (phase == 23) {
 		test_material("aged bronze", "Bronze", 0.27);
 		import_preset("grimy_plastic.arm");
 	}
-	else if (phase == 21) {
+	else if (phase == 26) {
 		test_material("grimy plastic", "Plastic", 0.30);
 	}
-	else if (phase > 21) {
+	else if (phase > 26) {
 		printf("%d checks, %d failures", checks, failures);
 		printf("[done]");
 		return;

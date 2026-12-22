@@ -674,12 +674,94 @@ static char *read_string_alloc() {
 }
 
 // Top-level string by key, without decoding the rest. NULL when absent or not a string
+static bool armpack_check_size(buffer_t *b, size_t *i, uint64_t count, size_t size) {
+	if (count > (b->length - *i) / size) {
+		return false;
+	}
+	*i += count * size;
+	return true;
+}
+
+static bool armpack_check_count(buffer_t *b, size_t *i, uint64_t *count, size_t size) {
+	if (size > b->length - *i) {
+		return false;
+	}
+	*count = 0;
+	memcpy(count, b->buffer + *i, size); // Little endian
+	*i += size;
+	return true;
+}
+
+// Same walk as traverse(), stops at the end of the buffer
+static bool armpack_check_value(buffer_t *b, size_t *i, int depth) {
+	if (*i >= b->length || depth > 256) {
+		return false;
+	}
+	uint64_t count;
+	uint8_t  flag = b->buffer[(*i)++];
+	switch (flag) {
+	case 0xca: // f32
+	case 0xd2: // i32
+		return armpack_check_size(b, i, 4, 1);
+	case 0xdb: // string
+		return armpack_check_count(b, i, &count, 4) && armpack_check_size(b, i, count, 1);
+	case 0xdf: // map
+		if (!armpack_check_count(b, i, &count, 4)) {
+			return false;
+		}
+		for (uint64_t j = 0; j < count; ++j) {
+			if (*i >= b->length || b->buffer[*i] != 0xdb || !armpack_check_value(b, i, depth + 1) || !armpack_check_value(b, i, depth + 1)) {
+				return false;
+			}
+		}
+		return true;
+	case 0xdd: // array (u32 count)
+	case 0xc1: // array (u64 count)
+		if (!armpack_check_count(b, i, &count, flag == 0xc1 ? 8 : 4)) {
+			return false;
+		}
+		if (count == 0) {
+			return true;
+		}
+		if (*i >= b->length) {
+			return false;
+		}
+		switch (b->buffer[*i]) {
+		case 0xca:
+		case 0xd2:
+			*i += 1;
+			return armpack_check_size(b, i, count, 4);
+		case 0xd1:
+			*i += 1;
+			return armpack_check_size(b, i, count, 2);
+		case 0xc4:
+			*i += 1;
+			return armpack_check_size(b, i, count, 1);
+		}
+		for (uint64_t j = 0; j < count; ++j) {
+			if (!armpack_check_value(b, i, depth + 1)) {
+				return false;
+			}
+		}
+		return true;
+	default: // NULL, false, true
+		return true;
+	}
+}
+
+// False for files that are cut off or not armpack, decoding them would read past the end
+bool armpack_is_complete(buffer_t *b) {
+	size_t i = 0;
+	return b != NULL && b->length > 0 && b->buffer[0] == 0xdf && armpack_check_value(b, &i, 0);
+}
+
 char *armpack_get_string(buffer_t *b, char *key) {
 	encoded = b->buffer;
 	ei      = 0;
-	if (b->length < 5 || read_u8() != 0xdf) {
+	if (!armpack_is_complete(b)) {
 		return NULL;
 	}
+	read_u8(); // 0xdf map
 	uint32_t count   = read_u32();
 	size_t   key_len = strlen(key);
 	for (uint32_t i = 0; i < count && ei < b->length; ++i) {

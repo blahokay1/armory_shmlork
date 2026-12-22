@@ -122,12 +122,19 @@ preset_meta_t *preset_meta_read(buffer_t *b) {
 
 // Metadata of an .arm file. path must already be resolved (absolute or relative to the process cwd)
 preset_meta_t *preset_meta_read_file(char *path) {
-	buffer_t *b = iron_file_map(path);
-	if (b == NULL) {
-		return NULL;
+	buffer_t      *b    = iron_file_map(path);
+	preset_meta_t *meta = NULL;
+	if (b != NULL) {
+		meta = preset_meta_read(b);
+		iron_file_unmap(b);
 	}
-	preset_meta_t *meta = preset_meta_read(b);
-	iron_file_unmap(b);
+	else if (iron_file_exists(path)) { // Files are not mapped on Android and wasm
+		b = iron_load_blob(path);
+		if (b != NULL) {
+			meta = preset_meta_read(b);
+			iron_delete_blob(b);
+		}
+	}
 	return meta;
 }
 
@@ -326,6 +333,9 @@ static bool preset_shelf_copy_bundled(char *shelf, i32 i) {
 		buffer_t *b    = data_get_blob(file); // Release builds embed the data files
 		if (b != NULL) {
 			saved = iron_file_save_bytes(path, b, 0);
+			if (!saved) {
+				iron_delete_file(path); // A part of it would pass for a file of the user
+			}
 			data_delete_blob(file);
 		}
 		free(file);

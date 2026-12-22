@@ -50,12 +50,6 @@ ui_nodes_editor_state_t *ui_nodes_editor_state(ui_node_t *node) {
 draw_font_t *_ui_nodes_code_font = NULL;
 
 // Mono font and syntax coloring for code edited inside of a node
-static void ui_nodes_add_menu_preset(char *path) {
-	if (ui_nodes_canvas_type == CANVAS_TYPE_MATERIAL && import_arm_add_generator(path) != NULL) {
-		ui_nodes_get_nodes()->nodes_drag = true;
-	}
-}
-
 void ui_nodes_code_begin() {
 	_ui_nodes_code_font = g_ui->ops->font;
 	ui_set_font(g_ui, data_get_font("font_mono.ttf"));
@@ -852,6 +846,12 @@ void ui_nodes_update_rect() {
 	ui_dock_layout();
 }
 
+static void ui_nodes_add_menu_preset(char *path) {
+	if (ui_nodes_canvas_type == CANVAS_TYPE_MATERIAL && import_arm_add_generator(path) != NULL) {
+		ui_nodes_get_nodes()->nodes_drag = true;
+	}
+}
+
 void ui_nodes_update(void *_) {
 	if (ui_nodes_show && base_ui_enabled) {
 
@@ -1144,7 +1144,11 @@ void ui_nodes_update(void *_) {
 
 	ui_end();
 
-	if (!ui_nodes_show_menu) {
+	if (!ui_nodes_show_menu && ui_nodes_menu_presets != NULL) {
+		for (i32 i = 0; i < ui_nodes_menu_presets->length; ++i) {
+			free(ui_nodes_menu_presets->buffer[i]);
+		}
+		array_delete(ui_nodes_menu_presets);
 		ui_nodes_menu_presets = NULL;
 	}
 
@@ -1343,8 +1347,9 @@ static void ui_nodes_select_edited_material(void *_) {
 // Adds the material that was just imported to the graph that was open before, an import selects its material
 ui_node_t *ui_nodes_add_imported_material(slot_material_t *edited, node_group_t_array_t *stack) {
 	i32 index = g_project->_->materials->length - 1;
-	if (array_index_of(g_project->_->materials, edited) == -1 || g_project->_->materials->buffer[index] == edited) {
-		return NULL;
+	if (ui_nodes_canvas_type != CANVAS_TYPE_MATERIAL || array_index_of(g_project->_->materials, edited) == -1 ||
+	    g_project->_->materials->buffer[index] == edited) {
+		return NULL; // The editor can show something else once a cloud material is there
 	}
 	g_context->material  = edited;
 	ui_nodes_group_stack = stack;

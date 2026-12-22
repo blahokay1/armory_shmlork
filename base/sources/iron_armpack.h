@@ -38,6 +38,7 @@ size_t armpack_size_f32();
 size_t armpack_size_bool();
 
 any_map_t *armpack_decode_to_map(buffer_t *b);
+bool   armpack_is_complete(buffer_t *b);
 char      *armpack_get_string(buffer_t *b, char *key);
 char      *armpack_decode_to_json(buffer_t *b);
 char      *armpack_decode_to_json_omit_large_arrays(buffer_t *b);
