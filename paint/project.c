@@ -51,6 +51,7 @@ project_t *main() {
 	add_assets(project, "assets/plugins/*", "data/plugins/{name}", 0);
 	add_assets(project, "assets/meshes/*", "data/meshes/{name}", ASSET_NOEMBED);
 	add_assets(project, "assets/meshes/default/*", "data/meshes/{name}", 0); // Embed default mesh
+	add_assets(project, "assets/materials/*", "data/materials/{name}", 0); // Copied to the preset shelf
 	add_assets(project, "assets/locale/*", "data/locale/{name}", 0);
 	add_assets(project, "assets/readme/readme.txt", "{name}", 0);
 	if (with_tcc) {

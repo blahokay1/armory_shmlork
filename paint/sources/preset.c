@@ -248,10 +248,33 @@ bool preset_is_shelf_path(char *path) {
 	return string_equals(path, shelf) || string_equals(path, string_tmp("%s%s", shelf, PATH_SEP));
 }
 
+// Presets that come with the app, data file and name on the shelf. Built by assets/plugins/dev/make_generators.c
+static char *preset_bundled[][2] = {
+    {"curvature_wear.arm", "Curvature Wear.arm"},
+    {"edge_wear.arm", "Edge Wear.arm"},
+    {"cavity_dirt.arm", "Cavity Dirt.arm"},
+    {"ao_grunge.arm", "AO Grunge.arm"},
+};
+
+static void preset_shelf_copy_bundled(char *shelf) {
+	for (i32 i = 0; i < (i32)(sizeof(preset_bundled) / sizeof(preset_bundled[0])); ++i) {
+		char     *file = string("materials/%s", preset_bundled[i][0]);
+		buffer_t *b    = data_get_blob(file); // Release builds embed the data files
+		if (b != NULL) {
+			char *path = string("%s%s%s", shelf, PATH_SEP, preset_bundled[i][1]);
+			iron_file_save_bytes(path, b, 0);
+			free(path);
+			data_delete_blob(file);
+		}
+		free(file);
+	}
+}
+
 void preset_shelf_ensure(void) {
 	char *path = preset_shelf_path();
 	if (!iron_is_directory(path)) {
 		iron_create_directory(path);
+		preset_shelf_copy_bundled(path); // Once, so deleted presets stay deleted
 	}
 	free(path);
 }
