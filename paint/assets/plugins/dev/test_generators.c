@@ -17,6 +17,9 @@ slot_layer_t *mask;
 slot_material_t *cavity;
 slot_material_t *other;
 f32_array_t     *before;
+slot_material_t *first_edge;
+
+char *project_file = "test_out\\generators.arm";
 
 void check(int ok, char *name) {
 	checks += 1;
@@ -70,6 +73,39 @@ float at(f32_array_t *r, float u) {
 		}
 	}
 	return s / (grid_h * 7);
+}
+
+float highest(f32_array_t *r) {
+	float m = 0.0;
+	for (int i = 0; i < grid_w * grid_h; ++i) {
+		if (r->buffer[i] > m) {
+			m = r->buffer[i];
+		}
+	}
+	return m;
+}
+
+float average(f32_array_t *r) {
+	float s = 0.0;
+	for (int i = 0; i < grid_w * grid_h; ++i) {
+		s += r->buffer[i];
+	}
+	return s / (grid_w * grid_h);
+}
+
+// Standard deviation down one column
+float spread_along(f32_array_t *r, float u) {
+	int   c    = u * grid_w;
+	float mean = 0.0;
+	float var  = 0.0;
+	for (int y = 0; y < grid_h; ++y) {
+		mean += r->buffer[y * grid_w + c] / grid_h;
+	}
+	for (int y = 0; y < grid_h; ++y) {
+		float d = r->buffer[y * grid_w + c] - mean;
+		var += d * d / grid_h;
+	}
+	return sqrt(var);
 }
 
 float max_diff(f32_array_t *a, f32_array_t *b) {
@@ -201,6 +237,91 @@ void test_group() {
 	check(!iron_file_exists(bad), "preset: nothing written");
 }
 
+// The imported preset becomes the current material
+void import_preset(char *file) {
+	script_import_asset(string("..\\..\\assets\\materials\\%s", file), false);
+}
+
+f32_array_t *preset_mask(char *name) {
+	new_mask_scene();
+	mask           = script_layer_new_mask(white, 2);
+	f32_array_t *r = grab();
+	report(name, r);
+	return r;
+}
+
+void check_amount_zero(char *name) {
+	ui_node_t *g = script_material_get_node("GROUP");
+	check(g != NULL, string("%s: is a group", name));
+	if (g == NULL) {
+		return;
+	}
+	ui_node_socket_t *s = g->inputs->buffer[0];
+	check(string_equals(s->name, "Amount"), string("%s: amount comes first", name));
+	script_material_set_float(g, 1, 0, 0.0);
+	script_material_update();
+	script_layer_update(mask);
+	check(highest(grab()) == 0, string("%s: amount 0 is black", name));
+}
+
+void test_curvature_wear() {
+	f32_array_t *r = preset_mask("curvature wear");
+	check(at(r, 0.25) > 100 && at(r, 0.25) > at(r, 0.27) * 3, "curvature wear: raised edges");
+	check(at(r, 0.50) < 6, "curvature wear: flat stays clean");
+	check_amount_zero("curvature wear");
+}
+
+void test_edge_wear() {
+	f32_array_t *r = preset_mask("edge wear");
+	check(at(r, 0.25) > 40 && at(r, 0.25) > at(r, 0.27) * 3, "edge wear: raised edges");
+	check(spread_along(r, 0.25) > 20, "edge wear: broken up along the edge");
+	check(at(r, 0.50) < 6, "edge wear: flat stays clean");
+	check_amount_zero("edge wear");
+}
+
+void test_cavity_dirt() {
+	f32_array_t *r = preset_mask("cavity dirt");
+	check(at(r, 0.27) > 60 && at(r, 0.27) > at(r, 0.25) * 3, "cavity dirt: creases");
+	check(at(r, 0.50) < 6, "cavity dirt: flat stays clean");
+	check_amount_zero("cavity dirt");
+}
+
+void test_ao_grunge() {
+	f32_array_t *r = preset_mask("ao grunge");
+	check(at(r, 0.30) > 40 && at(r, 0.30) > at(r, 0.50) * 3, "ao grunge: sheltered");
+	check(at(r, 0.50) < 6, "ao grunge: flat stays clean");
+	check_amount_zero("ao grunge");
+}
+
+void test_twice_first() {
+	context_t *c = script_get_context();
+	first_edge   = c->material;
+	before     = preset_mask("edge wear, first");
+	import_preset("edge_wear.arm");
+}
+
+void test_twice_second() {
+	context_t *c = script_get_context();
+	check(c->material != first_edge, "dropped twice: a second material");
+	script_material_set_float(script_material_get_node("GROUP"), 1, 0, 0.0);
+	script_material_update();
+	script_material_set(first_edge);
+	script_material_update();
+	script_layer_update(mask);
+	check(max_diff(before, grab()) <= 1, "dropped twice: the first keeps its values");
+}
+
+void test_reopen_save() {
+	before = grab();
+	project_filepath_set(project_file);
+	project_save(false);
+}
+
+void test_reopen_result() {
+	check(max_diff(before, grab()) <= 2, "reopened project looks the same");
+	check(highest(before) > 40, "reopened project has a mask to compare");
+}
+
 // grooves_plate.obj: a plate hovers over the flat part at .45 to .55
 void test_plate() {
 	new_mask_scene();
@@ -263,19 +384,90 @@ void step_grooves() {
 		test_group();
 	}
 	else if (phase == 4) {
-		test_cavity();
+		import_preset("curvature_wear.arm");
 	}
-	else if (phase == 5) {
+	else if (phase == 6) {
+		test_curvature_wear();
+		import_preset("edge_wear.arm");
+	}
+	else if (phase == 8) {
+		test_edge_wear();
+		import_preset("cavity_dirt.arm");
+	}
+	else if (phase == 10) {
+		test_cavity_dirt();
+		import_preset("ao_grunge.arm");
+	}
+	else if (phase == 12) {
+		test_ao_grunge();
+		import_preset("edge_wear.arm");
+	}
+	else if (phase == 14) {
+		test_twice_first();
+	}
+	else if (phase == 16) {
+		test_twice_second();
+		test_reopen_save();
+	}
+	else if (phase == 18) {
+		script_project_open(project_file);
+	}
+	else if (phase == 24) {
+		test_reopen_result();
+	}
+	else if (phase == 25) {
+		test_cavity();
 		test_mesh_edit(); // Changes the mesh, keep last
 	}
-	else if (phase == 9) {
+	else if (phase == 29) {
 		test_mesh_edit_result();
 	}
-	else if (phase > 9) {
+	else if (phase > 29) {
 		finish();
 		return;
 	}
 	script_notify_on_next_frame(step_grooves);
+}
+
+// Average inside one face of the default cube, u .07 to .26, v .4 to .6
+float face(f32_array_t *r) {
+	float s = 0.0;
+	int   n = 0;
+	for (int y = grid_h * 0.34; y < grid_h * 0.66; ++y) {
+		for (int x = grid_w * 0.07; x < grid_w * 0.26; ++x) {
+			s += r->buffer[y * grid_w + x];
+			n += 1;
+		}
+	}
+	return s / n;
+}
+
+// Default cube, all edges and no creases
+void step_cube() {
+	phase += 1;
+	if (phase == 1) {
+		import_preset("curvature_wear.arm");
+	}
+	else if (phase == 3) {
+		f32_array_t *r = preset_mask("curvature wear");
+		check(highest(r) > 100, "cube: curvature wear on the edges");
+		check(face(r) < 2, "cube: curvature wear leaves the faces clean");
+		import_preset("edge_wear.arm");
+	}
+	else if (phase == 5) {
+		check(highest(preset_mask("edge wear")) > 100, "cube: edge wear on the edges");
+		import_preset("cavity_dirt.arm");
+	}
+	else if (phase == 7) {
+		check(average(preset_mask("cavity dirt")) < 10, "cube: no cavities");
+		import_preset("ao_grunge.arm");
+	}
+	else if (phase == 9) {
+		check(average(preset_mask("ao grunge")) < 10, "cube: nothing sheltered");
+		finish();
+		return;
+	}
+	script_notify_on_next_frame(step_cube);
 }
 
 void main() {
@@ -287,6 +479,6 @@ void main() {
 		step_grooves();
 	}
 	else {
-		finish();
+		step_cube();
 	}
 }
