@@ -113,6 +113,7 @@ void edit_uvmap_update() {
 			ops_uv_seammap_cached     = false;
 			ops_uv_dilatemap_cached   = false;
 			ui_view2d_hwnd->redraws   = 2;
+			layers_mesh_changed();
 		}
 		if (_is_box_sel) {
 			_is_box_sel             = false;

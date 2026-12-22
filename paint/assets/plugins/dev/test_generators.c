@@ -18,6 +18,8 @@ slot_material_t *cavity;
 slot_material_t *other;
 f32_array_t     *before;
 slot_material_t *first_edge;
+double           started;
+double           first_bake;
 
 char *project_file = "test_out\\generators.arm";
 
@@ -340,6 +342,25 @@ void test_plate() {
 	r = grab();
 	report("plate moved", r);
 	check(at(r, 0.50) > 245, "occlusion: follows object placement");
+	o->transform->loc.y += 0.25;
+	transform_build_matrix(o->transform);
+	script_material_update();
+	script_layer_update(mask);
+	check(at(grab(), 0.50) < 128, "occlusion: plate is back");
+	script_object_remove(o);
+}
+
+void step_plate() {
+	phase += 1;
+	if (phase == 4) { // The import refreshes fills by itself in the first frames
+		test_plate();
+	}
+	else if (phase == 9) {
+		check(at(grab(), 0.50) > 245, "occlusion: removed object stops casting");
+		finish();
+		return;
+	}
+	script_notify_on_next_frame(step_plate);
 }
 
 // Continues from test_cavity, the hook runs on a later frame
@@ -422,11 +443,89 @@ void step_grooves() {
 	else if (phase == 29) {
 		test_mesh_edit_result();
 	}
-	else if (phase > 29) {
+	else if (phase == 30) {
+		test_material_tool();
+	}
+	else if (phase == 34) {
+		test_material_tool_result();
+	}
+	else if (phase == 38) {
+		test_feedback();
+	}
+	else if (phase == 48) {
+		started = sys_time();
+	}
+	else if (phase == 78) {
+		test_feedback_result();
+	}
+	else if (phase > 78) {
 		finish();
 		return;
 	}
 	script_notify_on_next_frame(step_grooves);
+}
+
+// Smooth again with the Material tool active, it previews on a plane and must not swallow the refill
+void test_material_tool() {
+	context_t *c = script_get_context();
+	script_material_set(other);
+	before      = grab();
+	c->tool     = TOOL_TYPE_MATERIAL;
+	object_t *o = script_get_object("Grooves");
+	for (int i = 0; i < 8; ++i) {
+		ops_mesh_smooth(ops_mesh_get_hierarchy(o->ext));
+	}
+}
+
+void test_material_tool_result() {
+	context_t *c       = script_get_context();
+	check(c->tool == TOOL_TYPE_MATERIAL, "material tool: still active");
+	c->tool            = TOOL_TYPE_BRUSH;
+	f32_array_t *after = grab();
+	check(max_diff(before, after) > 5, "material tool: mask follows the mesh");
+	script_material_set(cavity);
+	script_material_update();
+	script_layer_update(mask);
+	check(max_diff(after, grab()) <= 2, "material tool: same as a forced rebake");
+}
+
+// A selected material that fills nothing is still painted with. Runs on the cube before any fill exists.
+void test_paint_material() {
+	build_occlusion();
+	double t = sys_time();
+	script_material_update();
+	first_bake = sys_time() - t;
+	context_t     *c  = script_get_context();
+	mesh_object_t *mo = c->paint_object;
+	ops_mesh_subdivide(ops_mesh_get_hierarchy(mo)); // Keeps the shape
+}
+
+void test_paint_material_result() {
+	double t = sys_time();
+	script_material_update();
+	t = sys_time() - t;
+	printf("paint material bake %.3f s, after the edit %.3f s", first_bake, t);
+	check(t < first_bake * 0.5, "paint material: already baked after the edit");
+}
+
+// The mesh is displaced by a layer that is filled from the shape of the mesh. Has to come to rest.
+void test_feedback() {
+	build_convex();
+	slot_layer_t  *l  = script_layer_new_fill();
+	object_t      *o  = script_get_object("Grooves");
+	mesh_object_t *mo = o->ext;
+	ui_node_t     *d  = script_mesh_create_node_at(mo, "MESH_DISPLACE", 200.0, 0.0);
+	script_material_set_button(d, 0, script_layer_index(l));
+	script_material_set_float(d, 1, 1, 0.01);
+	script_mesh_connect(mo, script_mesh_get_node(mo, "MESH_INPUT"), 0, d, 0);
+	script_mesh_connect(mo, d, 0, script_mesh_get_node(mo, "MESH_OUTPUT"), 0);
+	script_mesh_update(mo);
+}
+
+void test_feedback_result() {
+	double t = sys_time() - started;
+	printf("30 frames at rest %.2f s", t);
+	check(t < 1.5, "feedback: displaced by its own curvature comes to rest");
 }
 
 // Average inside one face of the default cube, u .07 to .26, v .4 to .6
@@ -445,24 +544,30 @@ float face(f32_array_t *r) {
 // Default cube, all edges and no creases
 void step_cube() {
 	phase += 1;
-	if (phase == 1) {
+	if (phase == 4) {
+		test_paint_material();
+	}
+	else if (phase == 8) {
+		test_paint_material_result();
+	}
+	else if (phase == 9) {
 		import_preset("curvature_wear.arm");
 	}
-	else if (phase == 3) {
+	else if (phase == 11) {
 		f32_array_t *r = preset_mask("curvature wear");
 		check(highest(r) > 100, "cube: curvature wear on the edges");
 		check(face(r) < 2, "cube: curvature wear leaves the faces clean");
 		import_preset("edge_wear.arm");
 	}
-	else if (phase == 5) {
+	else if (phase == 13) {
 		check(highest(preset_mask("edge wear")) > 100, "cube: edge wear on the edges");
 		import_preset("cavity_dirt.arm");
 	}
-	else if (phase == 7) {
+	else if (phase == 15) {
 		check(average(preset_mask("cavity dirt")) < 10, "cube: no cavities");
 		import_preset("ao_grunge.arm");
 	}
-	else if (phase == 9) {
+	else if (phase == 17) {
 		check(average(preset_mask("ao grunge")) < 10, "cube: nothing sheltered");
 		finish();
 		return;
@@ -472,8 +577,7 @@ void step_cube() {
 
 void main() {
 	if (script_get_object("Plate") != NULL) {
-		test_plate();
-		finish();
+		step_plate();
 	}
 	else if (script_get_object("Grooves") != NULL) {
 		step_grooves();

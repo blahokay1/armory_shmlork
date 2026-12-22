@@ -658,6 +658,7 @@ void tab_meshes_draw_context_menu_delete_next_frame(mesh_object_t *o) {
 	tab_stages_prune();
 	g_context->paint_object = tab_meshes_select_after_delete();
 	ops_mesh_merge(NULL);
+	layers_mesh_changed();
 	g_context->ddirty = 2;
 	ui_dock_redraw(TAB_AREA_SIDEBAR0);
 }
@@ -1091,10 +1092,12 @@ void tab_meshes_draw_context_menu() {
 		ui_menu_sub_begin(2);
 		if (ui_menu_button(tr("Smooth"), "", ICON_NONE)) {
 			ops_mesh_calc_normals(ops_mesh_get_hierarchy(o), true);
+			layers_mesh_changed();
 			g_context->ddirty = 2;
 		}
 		if (ui_menu_button(tr("Flat"), "", ICON_NONE)) {
 			ops_mesh_calc_normals(ops_mesh_get_hierarchy(o), false);
+			layers_mesh_changed();
 			g_context->ddirty = 2;
 		}
 		ui_menu_sub_end();

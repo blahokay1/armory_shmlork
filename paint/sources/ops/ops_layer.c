@@ -606,7 +606,9 @@ static void layers_mesh_changed_on_next_frame(void *_) {
 		return;
 	}
 	layers_mesh_changed_pending = false;
+	layers_mesh_changed_filling = true;
 	slot_material_t *_material  = g_context->material;
+	tool_type_t      _tool      = g_context->tool;
 	bool             any_baked  = false;
 	for (i32 i = 0; i < g_project->_->materials->length; ++i) {
 		slot_material_t *m    = g_project->_->materials->buffer[i];
@@ -620,10 +622,13 @@ static void layers_mesh_changed_on_next_frame(void *_) {
 		any_baked           = true;
 		g_context->material = m;
 		make_material_bake_node_previews_linked();
+		g_context->tool = TOOL_TYPE_FILL; // The material tool would fill its preview plane instead
 		layers_update_fill_layers();
+		g_context->tool = _tool;
 	}
-	g_context->material = _material;
-	if (any_baked) {
+	g_context->material         = _material;
+	layers_mesh_changed_filling = false;
+	if (any_baked || make_material_has_mesh_bake(_material)) { // Brushes paint with the selected material
 		make_material_parse_paint_material(true);
 	}
 }
@@ -632,7 +637,7 @@ static void layers_mesh_changed_on_next_frame(void *_) {
 // mesh and refills their layers and masks, once however many edits ran before the next frame.
 void layers_mesh_changed(void) {
 	mesh_bake_revision++;
-	if (layers_mesh_changed_pending || tab_timeline_playing) {
+	if (layers_mesh_changed_pending || layers_mesh_changed_muted || tab_timeline_playing) {
 		return;
 	}
 	layers_mesh_changed_pending = true;

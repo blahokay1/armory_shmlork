@@ -1317,6 +1317,9 @@ bool nodes_mesh_set_input(mesh_object_t *o, mesh_data_t *data) {
 	return true;
 }
 
+// Pending refresh was caused by fills that follow a mesh edit
+static bool nodes_mesh_refresh_from_fills = false;
+
 void nodes_mesh_layer_changed(slot_layer_t *l) {
 	i32 index = g_project->_->layers != NULL ? array_index_of(g_project->_->layers, l) : -1;
 	for (i32 i = 0; index >= 0 && nodes_mesh_slots != NULL && i < nodes_mesh_slots->length; ++i) {
@@ -1325,8 +1328,9 @@ void nodes_mesh_layer_changed(slot_layer_t *l) {
 		for (i32 j = 0; j < nodes->length; ++j) {
 			ui_node_t *n = nodes->buffer[j];
 			if ((string_equals(n->type, "LAYER_MASK") || string_equals(n->type, "MESH_DISPLACE")) && nodes_mesh_button(n, 0) == index) {
-				slot->dirty                = true;
-				nodes_mesh_refresh_pending = true;
+				slot->dirty                   = true;
+				nodes_mesh_refresh_pending    = true;
+				nodes_mesh_refresh_from_fills = nodes_mesh_refresh_from_fills || layers_mesh_changed_filling;
 				break;
 			}
 		}
@@ -1421,6 +1425,8 @@ void nodes_mesh_refresh() {
 		return;
 	}
 	nodes_mesh_refresh_pending = false;
+	// A mesh displaced by a layer that is filled from the shape of the mesh would rebuild both forever
+	layers_mesh_changed_muted = nodes_mesh_refresh_from_fills;
 	for (i32 i = 0; i < nodes_mesh_slots->length; ++i) {
 		mesh_nodes_t  *slot = nodes_mesh_slots->buffer[i];
 		mesh_object_t *o    = nodes_mesh_object(slot->uid);
@@ -1433,6 +1439,8 @@ void nodes_mesh_refresh() {
 			nodes_mesh_update(o, false);
 		}
 	}
+	layers_mesh_changed_muted     = false;
+	nodes_mesh_refresh_from_fills = nodes_mesh_refresh_from_fills && nodes_mesh_refresh_pending; // Meshes using these follow
 }
 
 static void nodes_mesh_frame_update_slot(mesh_nodes_t *slot, i32 depth);

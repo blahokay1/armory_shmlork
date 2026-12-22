@@ -14,7 +14,7 @@ New-Item -ItemType Directory $test | Out-Null
 
 $list = @()
 if ($Mesh) { $list += (Resolve-Path $Mesh).Path }
-$list += '--background', '--export-textures', 'png', 'generic', $test, '--script', $Script # The export loads the preset export_texture_run needs
+$list += '--background', '--export-textures', 'png', 'base_color', $test, '--script', $Script # The export loads the preset export_texture_run needs
 $quoted = $list | ForEach-Object { "`"$_`"" }
 
 $backup = if (Test-Path $config) { [IO.File]::ReadAllBytes($config) } else { $null }

@@ -897,6 +897,7 @@ void ops_mesh_apply_transform(mesh_object_t *o) {
 	transform_build_matrix(t);
 
 	ops_mesh_merge(NULL);
+	layers_mesh_changed();
 	nodes_mesh_request_refresh();
 	render_path_raytrace_ready = false;
 }
@@ -925,6 +926,7 @@ static void ops_mesh_join_geometry(mesh_object_t_array_t *objects) {
 
 static void ops_mesh_geometry_joined() {
 	ops_mesh_merge(NULL);
+	layers_mesh_changed();
 	ops_uv_uvmap_cached       = false;
 	ops_uv_trianglemap_cached = false;
 	ops_uv_seammap_cached     = false;
@@ -1058,6 +1060,7 @@ void ops_mesh_swap_axis(mesh_object_t_array_t *objects, i32 a, i32 b) {
 		mesh_data_build_vertices(g->_->vertex_buffer, vas);
 	}
 	ops_mesh_merge(NULL);
+	layers_mesh_changed();
 }
 
 void ops_mesh_flip_normals(mesh_object_t_array_t *objects) {
@@ -1077,6 +1080,7 @@ void ops_mesh_flip_normals(mesh_object_t_array_t *objects) {
 		mesh_data_t *g = o->data;
 		mesh_data_build_vertices(g->_->vertex_buffer, vas);
 	}
+	layers_mesh_changed();
 	render_path_raytrace_ready = false;
 }
 
@@ -1309,6 +1313,7 @@ void ops_mesh_to_origin(mesh_object_t_array_t *objects) {
 	}
 
 	ops_mesh_merge(NULL);
+	layers_mesh_changed();
 }
 
 void ops_mesh_origin_to_geometry(mesh_object_t_array_t *objects) {
@@ -3127,6 +3132,7 @@ void ops_mesh_duplicate() {
 	array_delete(selected);
 
 	ops_mesh_merge(NULL);
+	layers_mesh_changed();
 	g_context->ddirty = 2;
 }
 
