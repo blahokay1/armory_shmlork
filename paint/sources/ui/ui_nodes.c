@@ -11,6 +11,7 @@ i32               ui_nodes_node_search_x;
 i32               ui_nodes_node_search_y;
 bool              ui_nodes_uichanged_last        = false;
 static bool       ui_nodes_popup_changed         = false;
+static string_array_t *ui_nodes_menu_presets     = NULL; // Generators on the shelf while the menu is open
 bool              ui_nodes_recompile_mat         = false; // Mat preview
 bool              ui_nodes_recompile_mat_final   = false;
 ui_node_t        *ui_nodes_node_search_spawn     = NULL;
@@ -49,6 +50,12 @@ ui_nodes_editor_state_t *ui_nodes_editor_state(ui_node_t *node) {
 draw_font_t *_ui_nodes_code_font = NULL;
 
 // Mono font and syntax coloring for code edited inside of a node
+static void ui_nodes_add_menu_preset(char *path) {
+	if (ui_nodes_canvas_type == CANVAS_TYPE_MATERIAL && import_arm_add_generator(path) != NULL) {
+		ui_nodes_get_nodes()->nodes_drag = true;
+	}
+}
+
 void ui_nodes_code_begin() {
 	_ui_nodes_code_font = g_ui->ops->font;
 	ui_set_font(g_ui, data_get_font("font_mono.ttf"));
@@ -1137,6 +1144,10 @@ void ui_nodes_update(void *_) {
 
 	ui_end();
 
+	if (!ui_nodes_show_menu) {
+		ui_nodes_menu_presets = NULL;
+	}
+
 	if (ui_nodes_show_menu) {
 		node_list_t_array_t *list     = ui_nodes_get_node_list();
 		ui_node_t_array_t   *category = list->buffer[ui_nodes_menu_category];
@@ -1155,6 +1166,15 @@ void ui_nodes_update(void *_) {
 		ui_menu_h               = category->length * UI_ELEMENT_H();
 		if (is_group_category) {
 			ui_menu_h += groups->length * UI_ELEMENT_H();
+		}
+		bool show_presets = is_group_category && ui_nodes_canvas_type == CANVAS_TYPE_MATERIAL;
+		if (show_presets) {
+			if (ui_nodes_menu_presets == NULL) { // Read once each time the menu opens
+				ui_nodes_menu_presets = preset_generators();
+			}
+			if (ui_nodes_menu_presets->length > 0) {
+				ui_menu_h += (ui_nodes_menu_presets->length + 1) * UI_ELEMENT_H();
+			}
 		}
 		ui_menu_begin();
 		for (i32 i = 0; i < category->length; ++i) {
@@ -1208,6 +1228,17 @@ void ui_nodes_update(void *_) {
 					array_remove(groups, g);
 				}
 				g_ui->enabled = true;
+			}
+		}
+		if (show_presets && ui_nodes_menu_presets->length > 0) {
+			ui_text(tr("Presets"), UI_ALIGN_LEFT, 0x00000000);
+			for (i32 i = 0; i < ui_nodes_menu_presets->length; ++i) {
+				char *path = ui_nodes_menu_presets->buffer[i];
+				char *file = string_copy(substring(path, string_last_index_of(path, PATH_SEP) + 1, string_length(path) - 4)); // Without .arm
+				if (ui_menu_button(file, "", ICON_NONE)) {
+					sys_notify_on_next_frame(&ui_nodes_add_menu_preset, string_copy(path)); // May import textures, not while drawing
+				}
+				free(file);
 			}
 		}
 		ui_nodes_hide_menu       = g_ui->combo_selected_id == 0 && !ui_nodes_show_menu_first &&
@@ -1297,6 +1328,59 @@ void ui_nodes_accept_material_drop(i32 index) {
 	        n->id,
 	    },
 	    1);
+}
+
+static slot_material_t      *ui_nodes_edited_material = NULL;
+static node_group_t_array_t *ui_nodes_edited_stack    = NULL;
+
+static void ui_nodes_select_edited_material(void *_) {
+	if (array_index_of(g_project->_->materials, ui_nodes_edited_material) != -1) {
+		context_set_material(ui_nodes_edited_material); // Closes the open groups
+		ui_nodes_group_stack = ui_nodes_edited_stack;
+	}
+}
+
+// Adds the material that was just imported to the graph that was open before, an import selects its material
+ui_node_t *ui_nodes_add_imported_material(slot_material_t *edited, node_group_t_array_t *stack) {
+	i32 index = g_project->_->materials->length - 1;
+	if (array_index_of(g_project->_->materials, edited) == -1 || g_project->_->materials->buffer[index] == edited) {
+		return NULL;
+	}
+	g_context->material  = edited;
+	ui_nodes_group_stack = stack;
+	ui_nodes_accept_material_drop(index);
+	ui_nodes_edited_material = edited;
+	ui_nodes_edited_stack    = stack;
+	sys_notify_on_next_frame(&ui_nodes_select_edited_material, NULL); // After the import has selected its material
+	ui_node_t_array_t *nodes = ui_nodes_get_canvas(true)->nodes;
+	return nodes->buffer[nodes->length - 1];
+}
+
+// A generator adds its node group, other presets are imported and add a Material node
+ui_node_t *ui_nodes_accept_preset_drop(char *path) {
+	if (ui_nodes_canvas_type != CANVAS_TYPE_MATERIAL) {
+		return NULL;
+	}
+	preset_meta_t *meta = preset_meta_read_file(path);
+	if (meta == NULL) {
+		console_toast(tr("Preset could not be read"));
+		return NULL;
+	}
+	bool supported = string_equals(meta->kind, "material");
+	bool generator = preset_is_generator(meta);
+	preset_meta_free(meta);
+	if (!supported) {
+		console_toast(tr("Preset kind is not supported"));
+		return NULL;
+	}
+	if (generator) {
+		return import_arm_add_generator(path);
+	}
+	slot_material_t      *edited = g_context->material;
+	node_group_t_array_t *stack  = ui_nodes_group_stack;
+	i32                   count  = g_project->_->materials->length;
+	import_arm_run_material(path);
+	return g_project->_->materials->length > count ? ui_nodes_add_imported_material(edited, stack) : NULL;
 }
 
 void ui_nodes_accept_swatch_drop(swatch_color_t *swatch) {

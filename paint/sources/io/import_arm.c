@@ -1912,6 +1912,124 @@ void import_arm_run_material(char *path) {
 	armpack_free(blob);
 }
 
+static node_group_t *import_arm_find_same_group(ui_node_canvas_t_array_t *src_groups, ui_node_canvas_t *group) {
+	node_group_t_array_t *dest_groups = g_project->_->material_groups;
+	for (i32 i = 0; i < dest_groups->length; ++i) {
+		if (import_arm_same_group(dest_groups, dest_groups->buffer[i]->canvas, src_groups, group)) {
+			return dest_groups->buffer[i];
+		}
+	}
+	return NULL;
+}
+
+// Group node wired to the material output, the one for Base Color when there are more
+static ui_node_t *import_arm_output_group(ui_node_canvas_t *canvas) {
+	ui_node_t *res    = NULL;
+	i32        socket = -1;
+	for (i32 i = 0; i < canvas->links->length; ++i) {
+		ui_node_link_t *l    = canvas->links->buffer[i];
+		ui_node_t      *from = ui_get_node(canvas->nodes, l->from_id);
+		ui_node_t      *to   = ui_get_node(canvas->nodes, l->to_id);
+		if (from != NULL && to != NULL && string_equals(from->type, "GROUP") && string_equals(to->type, "OUTPUT_MATERIAL_PBR") &&
+		    (res == NULL || l->to_socket < socket)) {
+			res    = from;
+			socket = l->to_socket;
+		}
+	}
+	return res;
+}
+
+static ui_node_t *import_arm_add_generator_from_project(project_t *project, char *path, preset_meta_t *meta) {
+	ui_node_canvas_t *src    = project->material_nodes != NULL && project->material_nodes->length > 0 ? project->material_nodes->buffer[0] : NULL;
+	ui_node_t        *source = src != NULL ? import_arm_output_group(src) : NULL;
+	if (source == NULL || project->material_groups == NULL || ui_nodes_get_group(project->material_groups, source->name) == NULL) {
+		console_toast(tr("Preset has no node group"));
+		return NULL;
+	}
+
+	// A canvas with only the group node, its name follows when the group is renamed
+	ui_node_t         root_node  = *source;
+	ui_node_canvas_t  root       = {.name = src->name, .nodes = any_array_create(0), .links = any_array_create(0)};
+	any_array_push(root.nodes, &root_node);
+	ui_node_canvas_t_array_t *roots = any_array_create(0);
+	any_array_push(roots, &root);
+	ui_node_canvas_t_array_t *groups = import_arm_collect_groups(project->material_groups, roots);
+
+	// The open groups can be among the groups that are reused
+	bool can_place = true;
+	for (i32 i = 0; i < groups->length; ++i) {
+		node_group_t *same = import_arm_find_same_group(groups, groups->buffer[i]);
+		can_place &= same == NULL || ui_nodes_can_place_group(same->canvas->name);
+	}
+
+	ui_node_t *node = NULL;
+	if (!can_place) {
+		console_toast(tr("A group cannot contain itself"));
+	}
+	else {
+		nodes_material_init();
+		ui_nodes_push_undo(NULL);
+		import_arm_check_canvases_scripts(groups, NULL, NULL, NULL, path);
+		i32_array_t *src_to_dest_asset = import_arm_import_referenced_assets(project, path, groups, NULL);
+		i32          first_group       = g_project->_->material_groups->length;
+		import_arm_import_groups(project, groups, roots, g_project->_->material_groups, src_to_dest_asset, NULL);
+		ui_node_canvas_t_array_t *added = any_array_create(0);
+		for (i32 i = first_group; i < g_project->_->material_groups->length; ++i) {
+			any_array_push(added, g_project->_->material_groups->buffer[i]->canvas);
+		}
+		preset_resolve_layer_refs(meta, added);
+		array_delete(added);
+		if (src_to_dest_asset != NULL) {
+			array_delete(src_to_dest_asset);
+		}
+
+		ui_node_canvas_t *canvas = ui_nodes_get_canvas(true);
+		ui_nodes_t       *nodes  = ui_nodes_get_nodes();
+		node_group_t     *group  = project_get_material_group_by_name(root_node.name);
+		node                     = ui_nodes_make_group_node(group->canvas, nodes, canvas);
+		for (i32 i = 0; i < node->inputs->length && i < source->inputs->length; ++i) { // Values of the preset, not the defaults of the group
+			f32_array_t *from = source->inputs->buffer[i]->default_value;
+			f32_array_t *to   = node->inputs->buffer[i]->default_value;
+			if (from != NULL && to != NULL && from->length == to->length) {
+				memcpy(to->buffer, from->buffer, from->length * sizeof(f32));
+			}
+		}
+		any_array_push(canvas->nodes, node);
+		nodes->nodes_selected_id = i32_array_create_from_raw(
+		    (i32[]){
+		        node->id,
+		    },
+		    1);
+		ui_nodes_hwnd->redraws = 2;
+		ui_dock_redraw(TAB_AREA_SIDEBAR1);
+	}
+	array_delete(groups);
+	array_delete(roots);
+	array_delete(root.nodes);
+	array_delete(root.links);
+	return node;
+}
+
+// Adds the node group of a generator preset to the graph open in the node editor, NULL when nothing was added
+ui_node_t *import_arm_add_generator(char *path) {
+	bool      mapped;
+	buffer_t *b = import_arm_open_blob(path, &mapped);
+	if (b == NULL) {
+		return NULL;
+	}
+	preset_meta_t *meta = preset_meta_read(b);
+	if (meta == NULL) { // The last key of the file, damaged when it is missing
+		import_arm_close_blob(path, b, mapped);
+		return NULL;
+	}
+	project_t *project = armpack_decode(b);
+	import_arm_close_blob(path, b, mapped);
+	ui_node_t *node = project->version != NULL ? import_arm_add_generator_from_project(project, path, meta) : NULL;
+	preset_meta_free(meta);
+	armpack_free(project);
+	return node;
+}
+
 void import_arm_run_brush(char *path) {
 	bool      mapped;
 	buffer_t *b = import_arm_open_blob(path, &mapped);

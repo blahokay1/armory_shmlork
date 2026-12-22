@@ -131,6 +131,13 @@ preset_meta_t *preset_meta_read_file(char *path) {
 	return meta;
 }
 
+bool preset_meta_exists(char *path) {
+	preset_meta_t *meta = starts_with(path, "cloud") ? NULL : preset_meta_read_file(path);
+	bool           res  = meta != NULL;
+	preset_meta_free(meta);
+	return res;
+}
+
 static char *preset_layer_channel(ui_node_canvas_t *canvas, ui_node_t *n) {
 	if (string_equals(n->type, "LAYER_MASK")) {
 		return "mask";
@@ -237,6 +244,55 @@ bool preset_can_drop(char *path, bool on_mask) {
 		console_toast(error);
 	}
 	return error == NULL;
+}
+
+// Tagged generator, its node group can be added to any material graph
+bool preset_is_generator(preset_meta_t *meta) {
+	if (meta == NULL || !string_equals(meta->kind, "material")) {
+		return false;
+	}
+	any_array_t *tags = string_split(meta->tags, ",");
+	bool         res  = false;
+	for (i32 i = 0; i < tags->length; ++i) {
+		char *tag = tags->buffer[i];
+		while (*tag == ' ') {
+			++tag;
+		}
+		i32 len = string_length(tag);
+		while (len > 0 && tag[len - 1] == ' ') {
+			--len;
+		}
+		res |= len == string_length("generator") && starts_with(tag, "generator");
+	}
+	string_split_free(tags);
+	return res;
+}
+
+static int preset_compare_paths(const void *a, const void *b) {
+	return strcmp(*(char **)a, *(char **)b);
+}
+
+// Paths of the generators on the shelf, by name
+string_array_t *preset_generators(void) {
+	preset_shelf_ensure();
+	string_array_t *res   = string_array_create(0);
+	char           *shelf = preset_shelf_path();
+	any_array_t    *files = file_read_directory(shelf);
+	for (i32 i = 0; files != NULL && i < files->length; ++i) {
+		char *path = string("%s%s%s", shelf, PATH_SEP, (char *)files->buffer[i]);
+		if (path_is_project(path)) {
+			preset_meta_t *meta = preset_meta_read_file(path);
+			if (preset_is_generator(meta)) {
+				string_array_push(res, path); // Keeps the path
+				path = NULL;
+			}
+			preset_meta_free(meta);
+		}
+		free(path);
+	}
+	free(shelf);
+	qsort(res->buffer, res->length, sizeof(char *), preset_compare_paths);
+	return res;
 }
 
 char *preset_shelf_path(void) {

@@ -11,6 +11,9 @@ char *export_name  = NULL;
 int grid_w = 1024;
 int grid_h = 48;
 
+slot_material_t *graph;
+ui_node_t       *link;
+
 void check(int ok, char *name) {
 	checks += 1;
 	if (ok) {
@@ -88,21 +91,94 @@ void test_reuse_edited() {
 	check(script_material_group_get_node("Edge Wear.001", "VALUE") == NULL, "import: the copy is the original");
 }
 
+// Files to add: a tagged preset without a group, an ordinary material, a damaged preset, an open group
+void write_presets() {
+	script_material_create("Plain");
+	script_export_preset("test_out\\no_group.arm", "mask", "generator,test");
+	script_export_preset("test_out\\plain.arm", "layer", "test");
+	buffer_t *b = script_load_blob("..\\..\\assets\\materials\\edge_wear.arm");
+	iron_file_save_bytes("test_out\\damaged.arm", b, 200);
+}
+
+int nodes_in(slot_material_t *m) {
+	ui_node_canvas_t *canvas = m->canvas;
+	any_array_t      *nodes  = canvas->nodes;
+	return nodes->length;
+}
+
+// Materials are Default, Plain and Graph here, nothing was imported yet
+void test_add() {
+	write_presets();
+	script_material_create("Graph");
+	context_t *c = script_get_context();
+	graph        = c->material;
+	int before   = nodes_in(graph);
+	ui_node_t *n = script_material_add_preset("..\\..\\assets\\materials\\edge_wear.arm");
+	check(n != NULL && string_equals(n->type, "GROUP") && string_equals(n->name, "Edge Wear"), "add: generator is a group node");
+	check(n != NULL && n->inputs->length == 4 && n->outputs->length == 1, "add: group node has its values");
+	check(c->material == graph && script_get_material("Edge Wear") == NULL, "add: no material is created");
+	check(nodes_in(graph) == before + 1, "add: node is in the edited graph");
+	script_material_add_preset("..\\..\\assets\\materials\\edge_wear.arm");
+	check(script_material_group_get_node("Edge Wear.001", "GROUP_INPUT") == NULL, "add: twice shares the group");
+	check(script_material_add_preset("test_out\\no_group.arm") == NULL, "add: preset without a group is refused");
+	check(script_material_add_preset("test_out\\damaged.arm") == NULL, "add: damaged file is refused");
+	check(script_material_add_preset("test_out\\missing.arm") == NULL, "add: missing file is refused");
+	check(nodes_in(graph) == before + 2 && c->material == graph, "add: refusals change nothing");
+	link = script_material_add_preset("test_out\\plain.arm");
+	check(link != NULL && string_equals(link->type, "MATERIAL"), "add: other presets are a material node");
+	check(nodes_in(graph) == before + 3, "add: material node is in the edited graph");
+}
+
+void test_add_result() {
+	context_t *c = script_get_context();
+	check(c->material == graph, "add: the edited material stays selected");
+	ui_node_button_t *but   = link->buttons->buffer[0];
+	f32_array_t      *value = but->default_value;
+	check(value->buffer[0] == 3.0, "add: material node points at the import");
+}
+
+// A tuned value of the preset is kept, not the default of its group
+void test_add_values() {
+	script_material_set_float(script_material_get_node("GROUP"), 1, 0, 0.25);
+	script_export_preset("test_out\\tuned.arm", "mask", "generator,test");
+	script_material_create("Tuned");
+	ui_node_t *n = script_material_add_preset("test_out\\tuned.arm");
+	check(n == NULL, "add: a group that is not wired to the output is refused");
+	script_material_set(graph);
+	script_material_connect(script_material_get_node("GROUP"), 0, script_material_get_node("OUTPUT_MATERIAL_PBR"), 0);
+	script_export_preset("test_out\\tuned.arm", "mask", "generator,test");
+	script_material_set(script_get_material("Tuned"));
+	n = script_material_add_preset("test_out\\tuned.arm");
+	check(n != NULL, "add: tuned preset");
+	if (n != NULL) {
+		ui_node_socket_t *s = n->inputs->buffer[0];
+		f32_array_t      *v = s->default_value;
+		check(v->buffer[0] == 0.25, "add: values come from the preset");
+	}
+}
+
 void step() {
 	phase += 1;
 	if (phase == 1) {
+		test_add();
+	}
+	else if (phase == 4) {
+		test_add_result();
+		test_add_values();
+	}
+	else if (phase == 6) {
 		import_preset("edge_wear.arm");
 	}
-	else if (phase == 3) {
+	else if (phase == 8) {
 		import_preset("edge_wear.arm");
 	}
-	else if (phase == 5) {
+	else if (phase == 10) {
 		test_reuse_same();
 	}
-	else if (phase == 7) {
+	else if (phase == 12) {
 		test_reuse_edited();
 	}
-	else if (phase > 7) {
+	else if (phase > 12) {
 		printf("%d checks, %d failures", checks, failures);
 		printf("[done]");
 		return;

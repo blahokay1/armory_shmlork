@@ -2099,6 +2099,22 @@ ui_node_t *script_material_create_group_node_at(char *group, f32 x, f32 y) {
 	return node;
 }
 
+// Same as dropping the preset on the node editor
+ui_node_t *script_material_add_preset(char *path) {
+	if (path == NULL || !iron_file_exists(path) || script_material_canvas() == NULL) {
+		return NULL;
+	}
+	gpu_texture_t *current;
+	bool           in_use;
+	script_gpu_begin(&current, &in_use);
+	canvas_type_t type   = ui_nodes_canvas_type;
+	ui_nodes_canvas_type = CANVAS_TYPE_MATERIAL;
+	ui_node_t *node      = ui_nodes_accept_preset_drop(script_resolve_path(path));
+	ui_nodes_canvas_type = type;
+	script_gpu_end(current, in_use);
+	return node;
+}
+
 void script_material_update(void) {
 	if (g_context == NULL || g_context->material == NULL) {
 		return;

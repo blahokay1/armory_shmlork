@@ -99,6 +99,10 @@ void base_material_dropped_export(char *path) {
 // accepted, since the layer stack no longer knows it once the drag has ended.
 static slot_layer_t *_base_drop_mask = NULL;
 
+// Graph a file was dropped on, the import selects its own material
+static slot_material_t      *_base_drop_edited = NULL;
+static node_group_t_array_t *_base_drop_stack  = NULL;
+
 bool base_is_dragging_material() {
 	// Exported materials carry an RGBA64 icon in the browser, cloud materials are .arm files under cloud
 	return base_drag_material != NULL ||
@@ -163,6 +167,12 @@ void base_material_dropped() {
 }
 
 void base_update_import_asset_done() {
+	slot_material_t *edited = _base_drop_edited;
+	_base_drop_edited       = NULL;
+	if (edited != NULL && g_project->_->materials->length > _base_material_count) {
+		ui_nodes_add_imported_material(edited, _base_drop_stack);
+		return;
+	}
 	// Asset was material
 	if (g_project->_->materials->length > _base_material_count) {
 		base_drag_material = g_context->material;
@@ -398,9 +408,18 @@ void base_update(void *_) {
 			slot_layer_t *drop_mask = context_in_layers() ? tab_layers_get_drop_mask() : NULL;
 			bool          on_mask   = drop_mask != NULL;
 			bool          fills     = context_in_layers() || (context_in_3d_view() && g_config->tools != TOOLS_OBJECT);
+			bool          on_graph  = context_in_nodes() && ui_nodes_canvas_type == CANVAS_TYPE_MATERIAL && path_is_project(base_drag_file);
 			_base_drop_mask         = NULL;
-			if (!context_in_browser() && (!fills || preset_can_drop(base_drag_file, on_mask))) {
+			_base_drop_edited       = NULL;
+			if (on_graph && preset_meta_exists(base_drag_file)) {
+				ui_nodes_accept_preset_drop(base_drag_file);
+			}
+			else if (!context_in_browser() && (!fills || preset_can_drop(base_drag_file, on_mask))) {
 				_base_drop_mask = drop_mask; // The import may finish after the drag has ended
+				if (on_graph) {
+					_base_drop_edited = g_context->material;
+					_base_drop_stack  = ui_nodes_group_stack;
+				}
 				base_drop_x     = mouse_x;
 				base_drop_y     = mouse_y;
 
