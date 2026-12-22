@@ -52,6 +52,46 @@ static ui_node_t *ui_node_params_source(i32 canvas_type) {
 	return NULL;
 }
 
+// Every group placed in the graph, from top to bottom. Without groups the first match only.
+// The order of the nodes in the canvas is not used, it changes when a node is clicked.
+static ui_node_t_array_t *ui_node_params_sources(i32 canvas_type) {
+	ui_node_t_array_t *res   = any_array_create(0);
+	ui_node_t         *first = ui_node_params_source(canvas_type);
+	if (first == NULL) {
+		return res;
+	}
+	if (canvas_type == CANVAS_TYPE_BRUSH || !string_equals(first->type, "GROUP")) {
+		any_array_push(res, first);
+		return res;
+	}
+	ui_node_canvas_t *canvas = ui_node_params_get_canvas(canvas_type);
+	for (i32 i = 0; i < canvas->nodes->length; ++i) {
+		ui_node_t *n = canvas->nodes->buffer[i];
+		if (!string_equals(n->type, "GROUP")) {
+			continue;
+		}
+		i32 pos = 0;
+		while (pos < res->length && (res->buffer[pos]->y < n->y || (res->buffer[pos]->y == n->y && res->buffer[pos]->x <= n->x))) {
+			++pos;
+		}
+		array_insert(res, pos, n);
+	}
+	return res;
+}
+
+// Source the popup was opened from, NULL when it is gone
+static ui_node_t *ui_node_params_find(i32 canvas_type, i32 id) {
+	ui_node_t_array_t *sources = ui_node_params_sources(canvas_type);
+	ui_node_t         *res     = NULL;
+	for (i32 i = 0; i < sources->length; ++i) {
+		if (sources->buffer[i]->id == id) {
+			res = sources->buffer[i];
+		}
+	}
+	array_delete(sources);
+	return res;
+}
+
 static ui_node_link_t *ui_node_params_link(ui_node_canvas_t *canvas, ui_node_t *node, i32 socket) {
 	for (i32 i = 0; i < canvas->links->length; ++i) {
 		ui_node_link_t *l = canvas->links->buffer[i];
@@ -183,8 +223,8 @@ static bool ui_node_params_is_vector(ui_node_canvas_t *canvas, ui_node_t *from) 
 
 static f32 *ui_node_params_color_value() {
 	ui_node_canvas_t *canvas = ui_node_params_get_canvas(ui_node_params_type);
-	ui_node_t        *node   = ui_node_params_source(ui_node_params_type);
-	if (canvas == NULL || node == NULL || node->id != ui_node_params_node || ui_node_params_socket >= node->inputs->length) {
+	ui_node_t        *node   = ui_node_params_find(ui_node_params_type, ui_node_params_node);
+	if (canvas == NULL || node == NULL || ui_node_params_socket >= node->inputs->length) {
 		return NULL;
 	}
 	ui_node_link_t *link = ui_node_params_link(canvas, node, ui_node_params_socket);
@@ -252,8 +292,8 @@ static bool ui_node_params_is_used(ui_node_canvas_t *canvas, ui_node_t *node) {
 // None (-1) disconnects the texture, the Image Texture is removed when its outputs are not used elsewhere
 static void ui_node_params_set_texture(i32 index) {
 	ui_node_canvas_t *canvas = ui_node_params_get_canvas(ui_node_params_type);
-	ui_node_t        *node   = ui_node_params_source(ui_node_params_type);
-	if (canvas == NULL || node == NULL || node->id != ui_node_params_node || ui_node_params_socket >= node->inputs->length || index < -1 ||
+	ui_node_t        *node   = ui_node_params_find(ui_node_params_type, ui_node_params_node);
+	if (canvas == NULL || node == NULL || ui_node_params_socket >= node->inputs->length || index < -1 ||
 	    index >= g_project->_->assets->length) {
 		return;
 	}
@@ -451,10 +491,15 @@ static void ui_node_params_draw_inputs(i32 canvas_type, ui_node_t *node) {
 }
 
 // Buttons and inputs, the values have the decimals of the node body
-static void ui_node_params_draw_values(i32 canvas_type, ui_node_t *node) {
+static void ui_node_params_draw_values(i32 canvas_type, ui_node_t_array_t *sources) {
 	g_ui->slider_decimals = ui_nodes_value_decimals;
-	ui_node_params_draw_buttons(node);
-	ui_node_params_draw_inputs(canvas_type, node);
+	for (i32 i = 0; i < sources->length; ++i) {
+		if (sources->length > 1) {
+			ui_text(sources->buffer[i]->name, UI_ALIGN_LEFT, g_theme->SEPARATOR_COL);
+		}
+		ui_node_params_draw_buttons(sources->buffer[i]);
+		ui_node_params_draw_inputs(canvas_type, sources->buffer[i]);
+	}
 	g_ui->slider_decimals = 0;
 }
 
@@ -468,7 +513,7 @@ static void ui_node_params_clear(f32 y) {
 }
 
 // Lay out the parameters below the window, the elements are skipped there but still advance the layout
-static f32 ui_node_params_measure(i32 canvas_type, ui_node_t *node) {
+static f32 ui_node_params_measure(i32 canvas_type, ui_node_t_array_t *sources) {
 	f32 _x   = g_ui->_x;
 	f32 _y   = g_ui->_y;
 	f32 _w   = g_ui->_w;
@@ -479,7 +524,7 @@ static f32 ui_node_params_measure(i32 canvas_type, ui_node_t *node) {
 		ui_node_params_draw_brush_preview();
 	}
 	g_ui->_w -= ui_node_params_socket_w();
-	ui_node_params_draw_values(canvas_type, node);
+	ui_node_params_draw_values(canvas_type, sources);
 	f32 h    = g_ui->_y - y;
 	g_ui->_x = _x;
 	g_ui->_y = _y;
@@ -550,8 +595,9 @@ void ui_node_params_draw(i32 canvas_type, bool *show) {
 		}
 	}
 
-	ui_node_t *node = ui_node_params_source(canvas_type);
-	if (node == NULL) {
+	ui_node_t_array_t *sources = ui_node_params_sources(canvas_type);
+	if (sources->length == 0) {
+		array_delete(sources);
 		if (split) {
 			g_ui->_x = ui_node_params_split_x;
 			g_ui->_w = ui_node_params_split_w;
@@ -571,7 +617,7 @@ void ui_node_params_draw(i32 canvas_type, bool *show) {
 		g_ui->_w = ui_node_params_col_w;
 
 		if (ui_node_params_heights[canvas_type] == 0) {
-			ui_node_params_heights[canvas_type] = ui_node_params_measure(canvas_type, node);
+			ui_node_params_heights[canvas_type] = ui_node_params_measure(canvas_type, sources);
 		}
 		f32 params_h   = ui_node_params_heights[canvas_type];
 		f32 section_h  = pad + params_h + UI_ELEMENT_H();
@@ -591,7 +637,7 @@ void ui_node_params_draw(i32 canvas_type, bool *show) {
 			ui_node_params_draw_brush_preview();
 		}
 		g_ui->_w -= ui_node_params_socket_w();
-		ui_node_params_draw_values(canvas_type, node);
+		ui_node_params_draw_values(canvas_type, sources);
 		g_ui->_w += ui_node_params_socket_w();
 		ui_node_params_end(canvas_type);
 		if (g_ui->_y - params_y != params_h) {
@@ -611,6 +657,7 @@ void ui_node_params_draw(i32 canvas_type, bool *show) {
 		g_ui->_x       = ui_node_params_split_x;
 		g_ui->_w       = ui_node_params_split_w;
 		g_ui->_y       = math_max(col1_end_y + inset, col2_end_y);
+		array_delete(sources);
 		return;
 	}
 
@@ -623,7 +670,7 @@ void ui_node_params_draw(i32 canvas_type, bool *show) {
 	// Parameters rest on the button when there is space, placed by their height in the last frame
 	// Measured up front when shown for the first time, the misplaced frame would reserve a scrollbar
 	if (*show && ui_node_params_heights[canvas_type] == 0) {
-		ui_node_params_heights[canvas_type] = ui_node_params_measure(canvas_type, node);
+		ui_node_params_heights[canvas_type] = ui_node_params_measure(canvas_type, sources);
 	}
 	f32 params_h = ui_node_params_heights[canvas_type];
 	if (*show && g_ui->_y + pad + params_h < bottom) {
@@ -642,7 +689,7 @@ void ui_node_params_draw(i32 canvas_type, bool *show) {
 			ui_node_params_draw_brush_preview();
 		}
 		g_ui->_w -= ui_node_params_socket_w();
-		ui_node_params_draw_values(canvas_type, node);
+		ui_node_params_draw_values(canvas_type, sources);
 		g_ui->_w += ui_node_params_socket_w();
 		ui_node_params_end(canvas_type);
 		if (g_ui->_y - params_y != params_h) {
@@ -661,6 +708,7 @@ void ui_node_params_draw(i32 canvas_type, bool *show) {
 		ui_node_params_clear(section_y);
 	}
 
+	array_delete(sources);
 	ui_node_params_draw_toggle(show);
 
 	// Drop the offset after the button, the content has to end inside the window or a scrollbar is reserved
