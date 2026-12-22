@@ -863,6 +863,87 @@ static void import_arm_remap_mesh_object_nodes(ui_node_t_array_t *nodes, i32_arr
 	}
 }
 
+static bool import_arm_same_values(f32_array_t *a, f32_array_t *b) {
+	i32 length = a != NULL ? a->length : 0;
+	return length == (b != NULL ? b->length : 0) && (length == 0 || memcmp(a->buffer, b->buffer, length * sizeof(f32)) == 0);
+}
+
+static bool import_arm_same_sockets(ui_node_socket_t_array_t *a, ui_node_socket_t_array_t *b) {
+	if (a->length != b->length) {
+		return false;
+	}
+	for (i32 i = 0; i < a->length; ++i) {
+		ui_node_socket_t *sa = a->buffer[i];
+		ui_node_socket_t *sb = b->buffer[i];
+		if (!string_equals(sa->name, sb->name) || !string_equals(sa->type, sb->type) || sa->min != sb->min || sa->max != sb->max ||
+		    !import_arm_same_values(sa->default_value, sb->default_value)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool import_arm_same_buttons(ui_node_button_t_array_t *a, ui_node_button_t_array_t *b) {
+	if (a->length != b->length) {
+		return false;
+	}
+	for (i32 i = 0; i < a->length; ++i) {
+		ui_node_button_t *ba     = a->buffer[i];
+		ui_node_button_t *bb     = b->buffer[i];
+		i32               length = ba->data != NULL ? ba->data->length : 0;
+		if (!string_equals(ba->type, bb->type) || !import_arm_same_values(ba->default_value, bb->default_value) ||
+		    length != (bb->data != NULL ? bb->data->length : 0) || (length > 0 && memcmp(ba->data->buffer, bb->data->buffer, length) != 0)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool import_arm_has_link(ui_node_canvas_t *canvas, ui_node_link_t *link) {
+	for (i32 i = 0; i < canvas->links->length; ++i) {
+		ui_node_link_t *l = canvas->links->buffer[i];
+		if (l->from_id == link->from_id && l->from_socket == link->from_socket && l->to_id == link->to_id && l->to_socket == link->to_socket) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Same nodes, values and links. Order and position are ignored, clicking and dragging nodes changes them.
+// Nodes that point into the project by index are never the same.
+static bool import_arm_same_group(node_group_t_array_t *dest_groups, ui_node_canvas_t *a, ui_node_canvas_t_array_t *src_groups, ui_node_canvas_t *b) {
+	if (a == NULL || b == NULL || !string_equals(a->name, b->name) || a->nodes->length != b->nodes->length || a->links->length != b->links->length) {
+		return false;
+	}
+	for (i32 i = 0; i < a->nodes->length; ++i) {
+		ui_node_t *na = a->nodes->buffer[i];
+		ui_node_t *nb = ui_get_node(b->nodes, na->id);
+		if (nb == NULL || !string_equals(na->type, nb->type) || !string_equals(na->name, nb->name) || string_equals(na->type, "TEX_IMAGE") ||
+		    string_equals(na->type, "LAYER") || string_equals(na->type, "LAYER_MASK") || string_equals(na->type, "MATERIAL") ||
+		    !import_arm_same_sockets(na->inputs, nb->inputs) || !import_arm_same_sockets(na->outputs, nb->outputs) ||
+		    !import_arm_same_buttons(na->buttons, nb->buttons)) {
+			return false;
+		}
+		if (string_equals(na->type, "GROUP")) {
+			ui_node_canvas_t *inner = NULL;
+			for (i32 j = 0; j < dest_groups->length; ++j) {
+				if (string_equals(dest_groups->buffer[j]->canvas->name, na->name)) {
+					inner = dest_groups->buffer[j]->canvas;
+				}
+			}
+			if (!import_arm_same_group(dest_groups, inner, src_groups, ui_nodes_get_group(src_groups, nb->name))) {
+				return false;
+			}
+		}
+	}
+	for (i32 i = 0; i < a->links->length; ++i) {
+		if (!import_arm_has_link(b, a->links->buffer[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static void import_arm_import_groups(project_t *project, ui_node_canvas_t_array_t *used_groups, ui_node_canvas_t_array_t *root_canvases,
                                      node_group_t_array_t *dest_groups, i32_array_t *src_to_dest_asset, i32_array_t *src_to_dest_obj) {
 	if (used_groups == NULL || used_groups->length == 0) {
@@ -870,7 +951,13 @@ static void import_arm_import_groups(project_t *project, ui_node_canvas_t_array_
 	}
 	ui_node_canvas_t_array_t *cloned = any_array_create(0);
 	for (i32 i = 0; i < used_groups->length; ++i) {
-		any_array_push(cloned, ops_clone_canvas(used_groups->buffer[i]));
+		bool same = false;
+		for (i32 j = 0; src_to_dest_obj == NULL && j < dest_groups->length && !same; ++j) {
+			same = import_arm_same_group(dest_groups, dest_groups->buffer[j]->canvas, used_groups, used_groups->buffer[i]);
+		}
+		if (!same) { // Otherwise the nodes find the group of the project by its name
+			any_array_push(cloned, ops_clone_canvas(used_groups->buffer[i]));
+		}
 	}
 	for (i32 i = 0; i < cloned->length; ++i) {
 		ui_node_canvas_t *c = cloned->buffer[i];
