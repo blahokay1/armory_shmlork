@@ -194,6 +194,11 @@ void test_group() {
 	check(max_diff(r1, grab()) > 20, "group: value reaches the bake");
 	script_material_group_add_input("Test Group", "VALUE", "Late", 0.0, 1.0, 0.5);
 	check(n->inputs->length == 2, "group: placed instances get new sockets");
+
+	char *bad = "test_out\\bad.arm";
+	check(script_export_preset("test_out\\preset_test.arm", "mask", "generator,test"), "preset: saved");
+	check(!script_export_preset(bad, "nonsense", ""), "preset: unknown target refused");
+	check(!iron_file_exists(bad), "preset: nothing written");
 }
 
 // grooves_plate.obj: a plate hovers over the flat part at .45 to .55

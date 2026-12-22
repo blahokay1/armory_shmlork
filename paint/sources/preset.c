@@ -360,13 +360,31 @@ static char *preset_available_path(char *base) {
 	return path;
 }
 
-static void preset_save_on_next_frame(void *_) {
+// Saves the current material as a preset, false when the file could not be written
+bool preset_export(char *path, i32 target, char *tags) {
 	preset_meta_t *meta = preset_meta_create();
-	meta->target        = _preset_save_target;
+	meta->target        = target;
 	free(meta->tags);
-	meta->tags = string_copy(_preset_save_tags);
+	meta->tags = string_copy(tags != NULL ? tags : "");
 	preset_meta_scan(meta, g_context->material->canvas);
+	char *json = preset_meta_encode(meta);
+	export_arm_run_material_with_meta(path, json);
+	free(json);
+	preset_meta_free(meta);
+	return iron_file_exists(path); // The save fails silently
+}
 
+// PRESET_TARGET_ value of layer, mask or both, -1 when unknown
+i32 preset_target_from_name(char *name) {
+	for (i32 i = 0; name != NULL && i < 3; ++i) {
+		if (string_equals(name, preset_target_names[i])) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+static void preset_save_on_next_frame(void *_) {
 	preset_shelf_ensure();
 	char *shelf = preset_shelf_path();
 	char *file  = preset_file_name(_preset_save_name);
@@ -375,12 +393,9 @@ static void preset_save_on_next_frame(void *_) {
 	free(file);
 	char *path = preset_available_path(base);
 	free(base);
-	char *json = preset_meta_encode(meta);
-	export_arm_run_material_with_meta(path, json);
-	free(json);
-	preset_meta_free(meta);
+	bool saved          = preset_export(path, _preset_save_target, _preset_save_tags);
 	tab_browser_refresh = true;
-	console_toast(iron_file_exists(path) ? tr("Preset saved") : tr("Preset could not be saved")); // The save fails silently
+	console_toast(saved ? tr("Preset saved") : tr("Preset could not be saved"));
 	free(path);
 	free(_preset_save_name);
 	free(_preset_save_tags);

@@ -1465,6 +1465,20 @@ void script_export_material(char *path) {
 	script_gpu_end(current, in_use);
 }
 
+// The current material with preset metadata, target is layer, mask or both
+bool script_export_preset(char *path, char *target, char *tags) {
+	i32 t = preset_target_from_name(target);
+	if (path == NULL || t < 0 || g_context == NULL || g_context->material == NULL) {
+		return false;
+	}
+	gpu_texture_t *current;
+	bool           in_use;
+	script_gpu_begin(&current, &in_use);
+	bool saved = preset_export(path, t, tags);
+	script_gpu_end(current, in_use);
+	return saved;
+}
+
 slot_material_t *script_material_create(char *name) {
 	if (g_project == NULL || g_project->_ == NULL || g_project->_->materials == NULL || g_project->_->materials->length == 0) {
 		return NULL;

@@ -444,6 +444,8 @@ void                   preset_shelf_clear_cache(void);
 bool                   preset_matches_search(char *path, char *search);
 char                  *preset_target_label(preset_meta_t *meta);
 void                   preset_save_show(void);
+bool                   preset_export(char *path, i32 target, char *tags);
+i32                    preset_target_from_name(char *name);
 void                   export_arm_run_brush(char *path);
 void                   export_arm_pack_assets(project_t *raw, asset_t_array_t *assets);
 void                   export_arm_pack_sounds(project_t *raw, slot_sound_t_array_t *sounds);
@@ -724,6 +726,7 @@ void                   script_material_set_text(ui_node_t *node, i32 button, cha
 void                   script_material_add_input(ui_node_t *node, char *type, char *name);
 void                   script_material_add_output(ui_node_t *node, char *type, char *name);
 void                   script_material_update(void);
+bool                   script_export_preset(char *path, char *target, char *tags);
 i32                    script_material_group_create(char *name);
 ui_node_t             *script_material_group_create_node_at(char *group, char *type, f32 x, f32 y);
 ui_node_t             *script_material_group_get_node(char *group, char *type);
